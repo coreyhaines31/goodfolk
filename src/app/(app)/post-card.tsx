@@ -38,7 +38,7 @@ export function PostCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">{post.title}</CardTitle>
+        <CardTitle className="font-display text-base">{post.title}</CardTitle>
         <CardDescription>
           {post.createdBy.name} · {timeAgo(post.createdAt)}
         </CardDescription>
@@ -61,7 +61,7 @@ export function PostCard({
           </a>
         )}
         {post.notes && (
-          <Alert className="border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+          <Alert className="border-l-4 border-l-aqua bg-muted/60">
             <Lightbulb />
             <AlertDescription className="text-inherit">{post.notes}</AlertDescription>
           </Alert>

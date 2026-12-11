@@ -18,7 +18,8 @@ function loadLeaderboard(organizationId: string) {
   ]);
 }
 
-const medal = ["text-amber-500", "text-zinc-400", "text-amber-700"];
+// Ribbon ink, not action colors: navy for first, overprint for second, aqua for third.
+const medal = ["text-foreground", "text-overprint dark:text-muted-foreground", "text-aqua"];
 
 export default async function LeaderboardPage() {
   const { user: me, organizationId } = await getMember();
@@ -46,7 +47,7 @@ export default async function LeaderboardPage() {
             <Card key={s.label} size="sm">
               <CardHeader>
                 <CardDescription>{s.label}</CardDescription>
-                <p className="text-3xl font-semibold tracking-tight tabular-nums">{s.value}</p>
+                <p className="font-score text-4xl">{s.value}</p>
               </CardHeader>
               <CardContent className="text-xs text-muted-foreground">{s.hint}</CardContent>
             </Card>

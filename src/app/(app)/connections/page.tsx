@@ -49,9 +49,9 @@ export default async function ConnectionsPage() {
                     ) : days !== null && days <= 0 ? (
                       <Badge variant="destructive">Expired</Badge>
                     ) : days !== null && days <= 7 ? (
-                      <Badge variant="destructive">Expires in {days}d</Badge>
+                      <Badge variant="caution">Expires in {days}d</Badge>
                     ) : (
-                      <Badge className="bg-emerald-600 text-white">Connected</Badge>
+                      <Badge variant="go">Connected</Badge>
                     )}
                   </CardAction>
                 </CardHeader>

@@ -82,7 +82,7 @@ export function InviteDialog() {
           </FieldGroup>
           <DialogFooter>
             <DialogClose render={<Button variant="outline" type="button" />}>Cancel</DialogClose>
-            <Button type="submit" disabled={pending}>
+            <Button type="submit" variant="go" disabled={pending}>
               {pending && <Loader2 className="animate-spin" />}
               Send invite
             </Button>

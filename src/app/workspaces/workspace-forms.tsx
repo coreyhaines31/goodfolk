@@ -17,7 +17,7 @@ export function CreateWorkspaceForm() {
           <Input id="workspace-name" name="name" required placeholder="Acme" autoComplete="organization" />
         </Field>
         {error && <FieldError>{error}</FieldError>}
-        <Button type="submit" className="w-full" disabled={pending}>
+        <Button type="submit" variant="go" className="w-full" disabled={pending}>
           {pending && <Loader2 className="animate-spin" />}
           Create workspace
         </Button>

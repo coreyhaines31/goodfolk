@@ -85,3 +85,9 @@ Ink settling into register: short (300–500ms), springy, only on brand moments.
 **Why this mark (2026-12-11):** the founder set aside options A to J across two rounds and picked E. The refinement redrew each body as a true quote-mark comma, so it reads as a quotation mark first and two people second; that fixed round two's generic "users icon" read. The mark was generated with Painter as SVG, then placed into the lockup and exported by script. Its curves have not had a human designer's construction pass.
 Option sheets: https://ampcode.com/artifacts/visuals/goodfolk-logo-options-c74d0368-126c-4402-85b0-4cccb4b5ba1f and https://ampcode.com/artifacts/visuals/goodfolk-logo-options-round-two-2b58ad03-4e90-4f37-8662-310a98f88d4d
 
+
+## In the app (2026-12-11)
+- **Tokens:** `src/app/globals.css` maps the palette onto shadcn. Light: paper background, navy ink and `primary`, overprint focus ring. Dark: navy-black (#141B2D) paper with paper ink and an aqua focus ring. Extra tokens `go`, `caution`, `stop` carry the action colors; `Button variant="go"` and `Badge variant="go" | "caution"` use them.
+- **Accessible shades (decision, revisit if the founder objects):** white on #1F9D55 is 3.5:1, so light mode fills go buttons with #187F45 (5.1:1). Dark mode uses the exact #1F9D55 with navy text (4.9:1). Red text on paper uses #B8322A (5.1:1); yellow text on paper uses #8A5A00. Fills keep the brand hex.
+- **Brand-moment utilities:** `font-display`, `font-score`, `font-eyebrow`, `misregister`, `halftone`, `grain`. Login and workspace picker use all of them; app pages use `font-display` titles only, with no texture.
+- **Logo:** the locked SVGs are copied unchanged to `public/brand/`; `src/components/logo.tsx` swaps to the inverse file in dark mode. Favicon, SVG icon, and Apple icon come from `.agents/assets/logo/`.

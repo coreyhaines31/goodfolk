@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Check, ChevronsUpDown, Link2, LogOut, Newspaper, PenSquare, Plus, Sparkles, Trophy, Users } from "lucide-react";
+import { Check, ChevronsUpDown, Link2, LogOut, Monitor, Moon, Newspaper, PenSquare, Plus, Sun, Trophy, Users } from "lucide-react";
+import { useTheme } from "next-themes";
+import { Logo } from "@/components/logo";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -10,6 +12,8 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -60,6 +64,10 @@ export function AppSidebar({
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
+        <Link href="/" className="flex h-10 items-center px-2 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
+          <Logo className="h-6 group-data-[collapsible=icon]:hidden" />
+          <Logo variant="icon" className="hidden size-6 group-data-[collapsible=icon]:inline-flex" />
+        </Link>
         <WorkspaceSwitcher workspaces={workspaces} activeId={activeWorkspaceId} canCreate={canCreateWorkspace} />
       </SidebarHeader>
       <SidebarContent>
@@ -83,12 +91,12 @@ function WorkspaceSwitcher({ workspaces, activeId, canCreate }: { workspaces: Wo
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger render={<SidebarMenuButton size="lg" className="data-popup-open:bg-sidebar-accent" />}>
-            <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-              <Sparkles className="size-4" />
+            <div className="flex aspect-square size-8 items-center justify-center rounded-lg border border-sidebar-border bg-background font-display text-xs">
+              {initials(active?.name ?? "Workspace")}
             </div>
             <div className="grid flex-1 text-left text-sm leading-tight">
-              <span className="truncate font-semibold">{active?.name ?? "goodfolk"}</span>
-              <span className="truncate text-xs text-muted-foreground">goodfolk</span>
+              <span className="truncate font-bold">{active?.name ?? "Workspace"}</span>
+              <span className="truncate text-xs text-muted-foreground">Workspace</span>
             </div>
             <ChevronsUpDown className="ml-auto size-4" />
           </DropdownMenuTrigger>
@@ -171,6 +179,8 @@ function NavUser({ user }: { user: User }) {
               </DropdownMenuLabel>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
+            <ThemeChoice />
+            <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => router.push("/connections")}>
               <Link2 />
               Connections
@@ -188,5 +198,28 @@ function NavUser({ user }: { user: User }) {
         </DropdownMenu>
       </SidebarMenuItem>
     </SidebarMenu>
+  );
+}
+
+const themes = [
+  { value: "light", label: "Light", icon: Sun },
+  { value: "dark", label: "Dark", icon: Moon },
+  { value: "system", label: "System", icon: Monitor },
+];
+
+function ThemeChoice() {
+  const { theme, setTheme } = useTheme();
+  return (
+    <DropdownMenuGroup>
+      <DropdownMenuLabel className="text-xs text-muted-foreground">Theme</DropdownMenuLabel>
+      <DropdownMenuRadioGroup value={theme ?? "system"} onValueChange={setTheme}>
+        {themes.map(({ value, label, icon: Icon }) => (
+          <DropdownMenuRadioItem key={value} value={value} closeOnClick={false}>
+            <Icon />
+            {label}
+          </DropdownMenuRadioItem>
+        ))}
+      </DropdownMenuRadioGroup>
+    </DropdownMenuGroup>
   );
 }

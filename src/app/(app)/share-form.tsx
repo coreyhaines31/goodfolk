@@ -58,7 +58,7 @@ export function ShareForm(props: {
       />
       <div className="flex flex-wrap items-center gap-2">
         {xCount !== null && (
-          <span className={cn("text-xs tabular-nums text-muted-foreground", tooLong && "font-medium text-destructive")}>
+          <span className={cn("text-xs tabular-nums text-muted-foreground", tooLong && "font-bold text-destructive")}>
             {xCount} / 280
           </span>
         )}
@@ -74,7 +74,7 @@ export function ShareForm(props: {
             Open in {label}
           </Button>
           {canPostDirectly && (
-            <Button disabled={pending || !text.trim() || tooLong} onClick={post}>
+            <Button variant="go" disabled={pending || !text.trim() || tooLong} onClick={post}>
               {pending ? <Loader2 className="animate-spin" /> : <Send />}
               Post to {label}
             </Button>

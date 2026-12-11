@@ -63,7 +63,7 @@ export function NewPostForm() {
           <Button variant="outline" render={<Link href="/" />}>
             Cancel
           </Button>
-          <Button type="submit" disabled={pending}>
+          <Button type="submit" variant="go" disabled={pending}>
             {pending && <Loader2 className="animate-spin" />}
             Publish to team
           </Button>

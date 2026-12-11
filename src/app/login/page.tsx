@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, MailCheck, Sparkles } from "lucide-react";
+import { Loader2, MailCheck } from "lucide-react";
+import { BrandScreen } from "@/components/brand-screen";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -19,19 +20,12 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-6 bg-muted p-6 md:p-10">
-      <div className="flex w-full max-w-sm flex-col gap-6">
-        <div className="flex items-center gap-2 self-center font-medium">
-          <div className="flex size-6 items-center justify-center rounded-md bg-primary text-primary-foreground">
-            <Sparkles className="size-4" />
-          </div>
-          goodfolk
-        </div>
+    <BrandScreen>
         <Card>
           {state === "sent" ? (
             <CardHeader className="text-center">
               <MailCheck className="mx-auto mb-2 size-8 text-muted-foreground" />
-              <CardTitle className="text-xl">Check your email</CardTitle>
+              <CardTitle className="font-display text-xl">Check your email</CardTitle>
               <CardDescription>
                 If {email} is on your team, a sign-in link is on its way. No email? Ask your goodfolk admin to invite you.
               </CardDescription>
@@ -39,7 +33,7 @@ export default function LoginPage() {
           ) : (
             <>
               <CardHeader className="text-center">
-                <CardTitle className="text-xl">Welcome back</CardTitle>
+                <CardTitle className="font-display text-xl">Welcome back</CardTitle>
                 <CardDescription>We&apos;ll email you a link to sign in.</CardDescription>
               </CardHeader>
               <CardContent>
@@ -68,7 +62,6 @@ export default function LoginPage() {
             </>
           )}
         </Card>
-      </div>
-    </div>
+    </BrandScreen>
   );
 }

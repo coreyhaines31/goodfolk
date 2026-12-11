@@ -7,9 +7,18 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-sans);
-  --font-mono: var(--font-geist-mono);
-  --font-heading: var(--font-sans);
+  --font-sans: var(--font-atkinson);
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-heading: var(--font-archivo);
+  --color-go: var(--go);
+  --color-go-foreground: var(--go-foreground);
+  --color-caution: var(--caution);
+  --color-caution-foreground: var(--caution-foreground);
+  --color-caution-text: var(--caution-text);
+  --color-stop: var(--stop);
+  --color-stop-foreground: var(--stop-foreground);
+  --color-aqua: var(--aqua);
+  --color-overprint: var(--overprint);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -48,73 +57,140 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* goodfolk "Folk Press, revised" (.agents/design.md). Navy is ink, aqua is texture only (never
+   interactive), and green / yellow / red mean go / heads up / stop and nothing else. Shades that
+   differ from the brand hex keep text at 4.5:1 or better. */
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --paper: #f2eee5;
+  --navy: #1f2a44;
+  --aqua: #86c5d4;
+  --overprint: #2f5c73;
+
+  --background: var(--paper);
+  --foreground: var(--navy);
+  --card: #faf8f3;
+  --card-foreground: var(--navy);
+  --popover: #faf8f3;
+  --popover-foreground: var(--navy);
+  --primary: var(--navy);
+  --primary-foreground: var(--paper);
+  --secondary: #e6e0d3;
+  --secondary-foreground: var(--navy);
+  --muted: #e9e4d8;
+  --muted-foreground: #5b6478;
+  --accent: #e6e0d3;
+  --accent-foreground: var(--navy);
+  --destructive: #b8322a;
+  --border: color-mix(in oklab, var(--navy) 16%, transparent);
+  --input: color-mix(in oklab, var(--navy) 22%, transparent);
+  --ring: var(--overprint);
+
+  /* Actions and status. #1F9D55 under white text is 3.5:1, so light mode fills with a deeper green. */
+  --go: #187f45;
+  --go-foreground: #ffffff;
+  --caution: #e8a90c;
+  --caution-foreground: var(--navy);
+  --caution-text: #8a5a00;
+  --stop: #cf3a2e;
+  --stop-foreground: #ffffff;
+
+  /* Charts of brand data use ink, never action colors. */
+  --chart-1: var(--navy);
+  --chart-2: var(--overprint);
+  --chart-3: #5b8fa3;
+  --chart-4: var(--aqua);
+  --chart-5: #b9c2cf;
+  --radius: 0.5rem;
+  --sidebar: #ebe6da;
+  --sidebar-foreground: var(--navy);
+  --sidebar-primary: var(--navy);
+  --sidebar-primary-foreground: var(--paper);
+  --sidebar-accent: #ddd6c6;
+  --sidebar-accent-foreground: var(--navy);
+  --sidebar-border: color-mix(in oklab, var(--navy) 14%, transparent);
+  --sidebar-ring: var(--overprint);
 }
 
+/* Dark is the same press at night: navy paper, paper ink. */
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --background: #141b2d;
+  --foreground: var(--paper);
+  --card: #1c2436;
+  --card-foreground: var(--paper);
+  --popover: #1c2436;
+  --popover-foreground: var(--paper);
+  --primary: var(--paper);
+  --primary-foreground: var(--navy);
+  --secondary: #263048;
+  --secondary-foreground: var(--paper);
+  --muted: #222b40;
+  --muted-foreground: #a8b0c0;
+  --accent: #263048;
+  --accent-foreground: var(--paper);
+  --destructive: #e5685d;
+  --border: color-mix(in oklab, var(--paper) 12%, transparent);
+  --input: color-mix(in oklab, var(--paper) 18%, transparent);
+  --ring: var(--aqua);
+
+  --go: #1f9d55;
+  --go-foreground: #141b2d;
+  --caution: #e8a90c;
+  --caution-foreground: #141b2d;
+  --caution-text: #e8a90c;
+  --stop: #e5685d;
+  --stop-foreground: #141b2d;
+
+  --chart-1: var(--paper);
+  --chart-2: var(--aqua);
+  --chart-3: #5b8fa3;
+  --chart-4: #3f6f86;
+  --chart-5: #5b6478;
+  --sidebar: #10162a;
+  --sidebar-foreground: var(--paper);
+  --sidebar-primary: var(--paper);
+  --sidebar-primary-foreground: var(--navy);
+  --sidebar-accent: #222b40;
+  --sidebar-accent-foreground: var(--paper);
+  --sidebar-border: color-mix(in oklab, var(--paper) 10%, transparent);
+  --sidebar-ring: var(--aqua);
+}
+
+/* Brand moments only (login, page titles, leaderboard, wins). Never on forms or dense UI. */
+@utility font-display {
+  font-family: var(--font-archivo);
+  font-weight: 800;
+  font-stretch: 125%;
+  letter-spacing: -0.02em;
+}
+@utility font-score {
+  font-family: var(--font-archivo);
+  font-weight: 800;
+  font-stretch: 62%;
+  font-variant-numeric: tabular-nums;
+}
+@utility font-eyebrow {
+  font-family: var(--font-archivo);
+  font-weight: 700;
+  font-stretch: 110%;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+/* Two inks out of register: an aqua copy 3px down-right that settles on hover. */
+@utility misregister {
+  text-shadow: 3px 3px 0 var(--aqua);
+  transition: text-shadow 400ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  &:hover { text-shadow: 0 0 0 var(--aqua); }
+  @media (prefers-reduced-motion: reduce) { transition: none; }
+}
+/* An aqua halftone band that fades out. */
+@utility halftone {
+  background-image: radial-gradient(var(--aqua) 1.6px, transparent 1.8px);
+  background-size: 9px 9px;
+  mask-image: linear-gradient(to right, black, transparent);
+}
+/* Fine paper grain for brand surfaces. */
+@utility grain {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.12 0 0 0 0 0.16 0 0 0 0 0.27 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
 @layer base {

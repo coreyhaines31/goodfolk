@@ -7,12 +7,12 @@ export function PageHeader({ title, description, actions }: { title: string; des
       <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
         <SidebarTrigger className="-ml-1" />
         <Separator orientation="vertical" className="mr-2 data-vertical:h-4 data-vertical:self-center" />
-        <span className="text-sm font-medium">{title}</span>
+        <span className="text-sm font-bold">{title}</span>
         {actions && <div className="ml-auto flex items-center gap-2">{actions}</div>}
       </header>
       {description && (
         <div className="mx-auto w-full max-w-4xl px-4 pt-8 md:px-8">
-          <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+          <h1 className="font-display text-2xl">{title}</h1>
           <p className="mt-1 text-muted-foreground">{description}</p>
         </div>
       )}
