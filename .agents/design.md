@@ -70,4 +70,18 @@ Any photo is printed in our inks: grayscale, contrast up, multiplied over aqua. 
 Ink settling into register: short (300–500ms), springy, only on brand moments. Reduced motion turns it off.
 
 ## Logo
-*(Next: logo-design.)*
+**Mark:** "Quoted folk", two identical opening quote marks that are also two people: a round head over a comma-shaped body. Your people, in their own words.
+**Locked assets:** `.agents/assets/logo/`
+- `logo-lockup.svg` (primary, navy) · `logo-lockup-inverse.svg` (paper, for navy grounds) · `-black` · `-white` · `-gray`
+- `logo-icon.svg` (mark alone) · `logo-icon-inverse.svg` · `-black` · `-white`
+- `avatar.svg` (paper mark on a navy square; crop to a circle) · `app-icon.svg` (rounded square) · `favicon.svg`
+- `raster/`: PNG of every file (lockups 2000px wide, icons 1024px), JPEGs of the primary set, `favicon-16/32/48/180/192/512.png`, `favicon.ico`
+**Lockup:** the mark's height equals the wordmark's ascender height, the mark sits on the baseline, and the gap is 31% of the mark's width. Wordmark: Archivo Expanded 800, tracked -2%, outlined to paths (no font dependency).
+**Clear space:** at least the height of one quote head on every side.
+**Minimum size:** lockup 96px wide on screen, 20mm in print; icon 16px.
+**Colors:** navy #1F2A44, or paper #F2EEE5 on navy; black, white, or gray #6B7286 where color isn't possible. Never green, yellow, red, or aqua.
+**Misuse:** never recolor, crop, box, stretch, re-space, rebuild the lockup, re-typeset the wordmark, add effects or misregistration to the mark, or add a tagline to the lockup. Place the file; don't redraw it.
+**SAD verdict (2026-12-11):** Simple: pass (one construction from 16px up, works in one color). Appropriate: pass ("sounds like me" through the quote, "folk" through the two people; calm, not cute). Distinct, shelf: pass against EveryoneSocial, DSMN8, GaggleAMP, Clearview Social, Poppulo, and Taplio. Distinct, lookalike sweep: **unassessed** (Google Lens, Pinterest visual search, and WIPO image search not run). Run it before printing anything, and have counsel search before registering the mark.
+**Why this mark (2026-12-11):** the founder set aside options A to J across two rounds and picked E. The refinement redrew each body as a true quote-mark comma, so it reads as a quotation mark first and two people second; that fixed round two's generic "users icon" read. The mark was generated with Painter as SVG, then placed into the lockup and exported by script. Its curves have not had a human designer's construction pass.
+Option sheets: https://ampcode.com/artifacts/visuals/goodfolk-logo-options-c74d0368-126c-4402-85b0-4cccb4b5ba1f and https://ampcode.com/artifacts/visuals/goodfolk-logo-options-round-two-2b58ad03-4e90-4f37-8662-310a98f88d4d
+

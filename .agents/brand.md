@@ -79,7 +79,19 @@ Ink misregistration on headlines (aqua layer offset 3–4px), aqua halftone band
 Grayscale, printed in our inks over aqua. No stock professionals.
 
 ## Logo
-*(TBD — logo-design)*
+**Mark:** "Quoted folk", two identical opening quote marks that are also two people: a round head over a comma-shaped body. Your people, in their own words.
+**Locked assets:** `.agents/assets/logo/`
+- `logo-lockup.svg` (primary, navy) · `logo-lockup-inverse.svg` (paper, for navy grounds) · `-black` · `-white` · `-gray`
+- `logo-icon.svg` (mark alone) · `logo-icon-inverse.svg` · `-black` · `-white`
+- `avatar.svg` (paper mark on a navy square; crop to a circle) · `app-icon.svg` (rounded square) · `favicon.svg`
+- `raster/`: PNG of every file (lockups 2000px wide, icons 1024px), JPEGs of the primary set, `favicon-16/32/48/180/192/512.png`, `favicon.ico`
+**Lockup:** the mark's height equals the wordmark's ascender height, the mark sits on the baseline, and the gap is 31% of the mark's width. Wordmark: Archivo Expanded 800, tracked -2%, outlined to paths (no font dependency).
+**Clear space:** at least the height of one quote head on every side.
+**Minimum size:** lockup 96px wide on screen, 20mm in print; icon 16px.
+**Colors:** navy #1F2A44, or paper #F2EEE5 on navy; black, white, or gray #6B7286 where color isn't possible. Never green, yellow, red, or aqua.
+**Misuse:** never recolor, crop, box, stretch, re-space, rebuild the lockup, re-typeset the wordmark, add effects or misregistration to the mark, or add a tagline to the lockup. Place the file; don't redraw it.
+**SAD verdict (2026-12-11):** Simple: pass (one construction from 16px up, works in one color). Appropriate: pass ("sounds like me" through the quote, "folk" through the two people; calm, not cute). Distinct, shelf: pass against EveryoneSocial, DSMN8, GaggleAMP, Clearview Social, Poppulo, and Taplio. Distinct, lookalike sweep: **unassessed** (Google Lens, Pinterest visual search, and WIPO image search not run). Run it before printing anything, and have counsel search before registering the mark.
+
 
 ## Voice
 **Tone:** a good league coach: warm, plain-spoken, a bit cheeky, keeps score out loud and fairly. Never growth-hacker, never sales-manager.
