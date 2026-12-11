@@ -45,3 +45,7 @@ Tokens last 60 days and self-serve apps get no refresh token, so teammates recon
 - `src/lib/networks.ts`: publishing and composer links per network. A new network is one more entry here plus a Better Auth provider.
 - `src/app/(app)/actions.ts`: server actions for sharing, posts, and invites
 - `prisma/schema.prisma`: Better Auth tables (including workspaces) plus `Post` and `Share`
+
+## License
+
+The source is available under the [Functional Source License 1.1, MIT Future License](LICENSE): you can read, modify, and run it for anything except a competing product, and each version becomes MIT two years after release. The name and logo are covered by [TRADEMARK.md](TRADEMARK.md). LinkedIn and X are trademarks of their owners; goodfolk is not affiliated with or endorsed by them.
