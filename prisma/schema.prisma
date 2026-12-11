@@ -10,32 +10,35 @@ datasource db {
 // ---------- Better Auth (field set from better-auth 1.7 getAuthTables) ----------
 
 model User {
-  id            String    @id
+  id            String       @id
   name          String
-  email         String    @unique
-  emailVerified Boolean   @default(false)
+  email         String       @unique
+  emailVerified Boolean      @default(false)
   image         String?
-  role          String    @default("member") // "admin" | "member"
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
   sessions      Session[]
   accounts      Account[]
   posts         Post[]
   shares        Share[]
+  members       Member[]
+  invitations   Invitation[]
 
   @@map("user")
 }
 
 model Session {
-  id        String   @id
-  expiresAt DateTime
-  token     String   @unique
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  ipAddress String?
-  userAgent String?
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                   String   @id
+  expiresAt            DateTime
+  token                String   @unique
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  ipAddress            String?
+  userAgent            String?
+  // The workspace this session is working in. Every goodfolk query filters on it.
+  activeOrganizationId String?
+  userId               String
+  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@map("session")
@@ -74,35 +77,91 @@ model Verification {
   @@map("verification")
 }
 
+// ---------- Workspaces (Better Auth organization plugin) ----------
+
+model Organization {
+  id          String       @id
+  name        String
+  slug        String       @unique
+  logo        String?
+  metadata    String?
+  createdAt   DateTime
+  members     Member[]
+  invitations Invitation[]
+  posts       Post[]
+  shares      Share[]
+
+  @@map("organization")
+}
+
+// A person's role in one workspace: "owner" | "admin" | "member".
+model Member {
+  id             String       @id
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           String
+  createdAt      DateTime
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+  @@map("member")
+}
+
+model Invitation {
+  id             String       @id
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  email          String
+  role           String?
+  status         String
+  expiresAt      DateTime
+  createdAt      DateTime     @default(now())
+  inviterId      String
+  inviter        User         @relation(fields: [inviterId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([email])
+  @@map("invitation")
+}
+
 // ---------- goodfolk ----------
 
 model Post {
-  id           String    @id @default(cuid())
-  title        String
-  linkUrl      String?
-  linkedinText String?
-  xText        String?
-  notes        String?
-  archivedAt   DateTime?
-  createdById  String
-  createdBy    User      @relation(fields: [createdById], references: [id])
-  createdAt    DateTime  @default(now())
-  shares       Share[]
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  title          String
+  linkUrl        String?
+  linkedinText   String?
+  xText          String?
+  notes          String?
+  archivedAt     DateTime?
+  createdById    String
+  createdBy      User         @relation(fields: [createdById], references: [id])
+  createdAt      DateTime     @default(now())
+  shares         Share[]
+
+  @@index([organizationId, createdAt])
 }
 
 model Share {
-  id          String   @id @default(cuid())
-  postId      String
-  post        Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
-  userId      String
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  network     String // "linkedin" | "twitter", matching Better Auth's providerId
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  postId         String
+  post           Post         @relation(fields: [postId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  network        String // "linkedin" | "twitter", matching Better Auth's providerId
   // "api" when goodfolk posted it; "composer" when we opened the network's own post box,
   // which counts the click whether or not they pressed Post.
-  method      String
-  externalUrl String?
-  createdAt   DateTime @default(now())
+  method         String
+  externalUrl    String?
+  createdAt      DateTime     @default(now())
 
   @@index([postId])
+  @@index([organizationId, createdAt])
   @@index([userId, createdAt])
 }

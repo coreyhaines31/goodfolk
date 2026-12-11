@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { Loader2, Mail, MoreHorizontal, UserPlus } from "lucide-react";
+import { Loader2, Mail, MoreHorizontal, UserMinus, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,11 +14,17 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { invite, resendSignInLink, type InviteResult } from "../actions";
+import { invite, removeMember, resendSignInLink, type InviteResult } from "../actions";
 
 const roles = [
   { value: "member", label: "Member" },
@@ -87,7 +93,7 @@ export function InviteDialog() {
   );
 }
 
-export function MemberMenu({ email }: { email: string }) {
+export function MemberMenu({ userId, email, name }: { userId: string; email: string; name: string }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={`Actions for ${email}`} />}>
@@ -96,12 +102,25 @@ export function MemberMenu({ email }: { email: string }) {
       <DropdownMenuContent align="end">
         <DropdownMenuItem
           onClick={async () => {
-            await resendSignInLink(email);
+            await resendSignInLink(userId);
             toast.success(`Sign-in link sent to ${email}`);
           }}
         >
           <Mail />
           Email sign-in link
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          variant="destructive"
+          onClick={async () => {
+            if (!confirm(`Remove ${name} from the team? Their past shares stay on the record.`)) return;
+            const result = await removeMember(userId);
+            if (result.ok) toast.success(`Removed ${name}`);
+            else toast.error(result.message);
+          }}
+        >
+          <UserMinus />
+          Remove from team
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

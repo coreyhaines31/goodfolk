@@ -4,25 +4,25 @@ import { PageBody, PageHeader } from "@/components/page-header";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { getUser } from "@/lib/auth";
+import { getMember } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { initials } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-function loadLeaderboard() {
+function loadLeaderboard(organizationId: string) {
   const since = new Date(Date.now() - 30 * 864e5);
   return Promise.all([
-    db.user.findMany({ select: { id: true, name: true, image: true } }),
-    db.share.groupBy({ by: ["userId", "network"], where: { createdAt: { gte: since } }, _count: true }),
-    db.post.count({ where: { archivedAt: null } }),
+    db.user.findMany({ where: { members: { some: { organizationId } } }, select: { id: true, name: true, image: true } }),
+    db.share.groupBy({ by: ["userId", "network"], where: { organizationId, createdAt: { gte: since } }, _count: true }),
+    db.post.count({ where: { organizationId, archivedAt: null } }),
   ]);
 }
 
 const medal = ["text-amber-500", "text-zinc-400", "text-amber-700"];
 
 export default async function LeaderboardPage() {
-  const me = await getUser();
-  const [users, counts, livePosts] = await loadLeaderboard();
+  const { user: me, organizationId } = await getMember();
+  const [users, counts, livePosts] = await loadLeaderboard(organizationId);
   const count = (userId: string, network: string) => counts.find((c) => c.userId === userId && c.network === network)?._count ?? 0;
   const rows = users
     .map((u) => ({ ...u, linkedin: count(u.id, "linkedin"), x: count(u.id, "twitter") }))

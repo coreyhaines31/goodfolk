@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ChevronsUpDown, Link2, LogOut, Newspaper, PenSquare, Sparkles, Trophy, Users } from "lucide-react";
+import { Check, ChevronsUpDown, Link2, LogOut, Newspaper, PenSquare, Plus, Sparkles, Trophy, Users } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -29,8 +29,10 @@ import {
 } from "@/components/ui/sidebar";
 import { authClient } from "@/lib/auth-client";
 import { initials } from "@/lib/format";
+import { switchWorkspace } from "@/app/workspaces/actions";
 
-type User = { name: string; email: string; image?: string | null; role: string };
+type User = { name: string; email: string; image?: string | null };
+type Workspace = { id: string; name: string };
 
 const shareNav = [
   { href: "/", label: "Feed", icon: Newspaper },
@@ -42,33 +44,77 @@ const adminNav = [
   { href: "/team", label: "Team", icon: Users },
 ];
 
-export function AppSidebar({ user }: { user: User }) {
+export function AppSidebar({
+  user,
+  isAdmin,
+  workspaces,
+  activeWorkspaceId,
+  canCreateWorkspace,
+}: {
+  user: User;
+  isAdmin: boolean;
+  workspaces: Workspace[];
+  activeWorkspaceId: string;
+  canCreateWorkspace: boolean;
+}) {
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton size="lg" render={<Link href="/" />}>
-              <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-                <Sparkles className="size-4" />
-              </div>
-              <div className="grid flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-semibold">goodfolk</span>
-                <span className="truncate text-xs text-muted-foreground">Team advocacy</span>
-              </div>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
+        <WorkspaceSwitcher workspaces={workspaces} activeId={activeWorkspaceId} canCreate={canCreateWorkspace} />
       </SidebarHeader>
       <SidebarContent>
         <NavGroup label="Share" items={shareNav} />
-        {user.role === "admin" && <NavGroup label="Manage" items={adminNav} />}
+        {isAdmin && <NavGroup label="Manage" items={adminNav} />}
       </SidebarContent>
       <SidebarFooter>
         <NavUser user={user} />
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>
+  );
+}
+
+function WorkspaceSwitcher({ workspaces, activeId, canCreate }: { workspaces: Workspace[]; activeId: string; canCreate: boolean }) {
+  const router = useRouter();
+  const { isMobile } = useSidebar();
+  const active = workspaces.find((w) => w.id === activeId);
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<SidebarMenuButton size="lg" className="data-popup-open:bg-sidebar-accent" />}>
+            <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
+              <Sparkles className="size-4" />
+            </div>
+            <div className="grid flex-1 text-left text-sm leading-tight">
+              <span className="truncate font-semibold">{active?.name ?? "goodfolk"}</span>
+              <span className="truncate text-xs text-muted-foreground">goodfolk</span>
+            </div>
+            <ChevronsUpDown className="ml-auto size-4" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent className="min-w-56" side={isMobile ? "bottom" : "right"} align="start" sideOffset={4}>
+            <DropdownMenuGroup>
+              <DropdownMenuLabel className="text-xs text-muted-foreground">Workspaces</DropdownMenuLabel>
+              {workspaces.map((w) => (
+                <DropdownMenuItem key={w.id} onClick={() => w.id !== activeId && switchWorkspace(w.id)}>
+                  <span className="truncate">{w.name}</span>
+                  {w.id === activeId && <Check className="ml-auto" />}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuGroup>
+            {canCreate && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => router.push("/workspaces")}>
+                  <Plus />
+                  New workspace
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </SidebarMenuItem>
+    </SidebarMenu>
   );
 }
 

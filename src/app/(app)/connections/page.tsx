@@ -2,7 +2,7 @@ import { NetworkIcon } from "@/components/network-icon";
 import { PageBody, PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardAction, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { configuredNetworks, getUser } from "@/lib/auth";
+import { configuredNetworks, getMember } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { daysUntil } from "@/lib/format";
 import { networks, type Network } from "@/lib/networks";
@@ -14,7 +14,7 @@ const about: Record<Network, string> = {
 };
 
 export default async function ConnectionsPage() {
-  const user = await getUser();
+  const { user } = await getMember();
   const accounts = await db.account.findMany({
     where: { userId: user.id, providerId: { in: ["linkedin", "twitter"] } },
     select: { providerId: true, accessTokenExpiresAt: true },

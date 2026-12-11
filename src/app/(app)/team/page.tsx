@@ -11,15 +11,22 @@ import type { Network } from "@/lib/networks";
 import { InviteDialog, MemberMenu } from "./team-forms";
 
 export default async function TeamPage() {
-  await requireAdmin();
-  const members = await db.user.findMany({
-    orderBy: { name: "asc" },
-    include: {
-      accounts: { where: { providerId: { in: ["linkedin", "twitter"] } }, select: { providerId: true } },
-      _count: { select: { shares: true } },
-      sessions: { take: 1, select: { id: true } },
+  const { organizationId, user: me } = await requireAdmin();
+  const memberships = await db.member.findMany({
+    where: { organizationId },
+    orderBy: { user: { name: "asc" } },
+    select: {
+      role: true,
+      user: {
+        include: {
+          accounts: { where: { providerId: { in: ["linkedin", "twitter"] } }, select: { providerId: true } },
+          _count: { select: { shares: { where: { organizationId } } } },
+          sessions: { take: 1, select: { id: true } },
+        },
+      },
     },
   });
+  const members = memberships.map((m) => ({ ...m.user, role: m.role }));
 
   return (
     <>
@@ -60,7 +67,7 @@ export default async function TeamPage() {
                       {m.sessions.length === 0 ? (
                         <Badge variant="outline">Invited</Badge>
                       ) : (
-                        <Badge variant={m.role === "admin" ? "default" : "secondary"} className="capitalize">
+                        <Badge variant={m.role === "member" ? "secondary" : "default"} className="capitalize">
                           {m.role}
                         </Badge>
                       )}
@@ -75,7 +82,7 @@ export default async function TeamPage() {
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{m._count.shares}</TableCell>
                     <TableCell>
-                      <MemberMenu email={m.email} />
+                      {m.id !== me.id && <MemberMenu userId={m.id} email={m.email} name={m.name} />}
                     </TableCell>
                   </TableRow>
                 ))}

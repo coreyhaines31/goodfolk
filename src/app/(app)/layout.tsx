@@ -2,7 +2,8 @@ import { Suspense } from "react";
 import { AppSidebar } from "@/components/app-sidebar";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getUser } from "@/lib/auth";
+import { canCreateWorkspace, getMember } from "@/lib/auth";
+import { db } from "@/lib/db";
 
 // Everything here reads the session, so the sidebar and pages stream in behind Suspense.
 export default function AppLayout({ children }: LayoutProps<"/">) {
@@ -19,8 +20,21 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
 }
 
 async function SessionSidebar() {
-  const { name, email, image, role } = await getUser();
-  return <AppSidebar user={{ name, email, image, role }} />;
+  const { user, organizationId, isAdmin } = await getMember();
+  const workspaces = await db.organization.findMany({
+    where: { members: { some: { userId: user.id } } },
+    orderBy: { name: "asc" },
+    select: { id: true, name: true },
+  });
+  return (
+    <AppSidebar
+      user={{ name: user.name, email: user.email, image: user.image }}
+      isAdmin={isAdmin}
+      workspaces={workspaces}
+      activeWorkspaceId={organizationId}
+      canCreateWorkspace={canCreateWorkspace(user.email)}
+    />
+  );
 }
 
 function PageSkeleton() {

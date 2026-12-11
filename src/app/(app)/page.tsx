@@ -4,15 +4,15 @@ import { PageBody, PageHeader } from "@/components/page-header";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { configuredNetworks, getUser } from "@/lib/auth";
+import { configuredNetworks, getMember } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { PostCard } from "./post-card";
 
 export default async function FeedPage() {
-  const user = await getUser();
+  const { user, organizationId, isAdmin } = await getMember();
   const [posts, accounts] = await Promise.all([
     db.post.findMany({
-      where: { archivedAt: null },
+      where: { organizationId, archivedAt: null },
       orderBy: { createdAt: "desc" },
       include: {
         createdBy: { select: { name: true } },
@@ -22,7 +22,6 @@ export default async function FeedPage() {
     db.account.findMany({ where: { userId: user.id }, select: { providerId: true } }),
   ]);
   const connected = configuredNetworks.filter((n) => accounts.some((a) => a.providerId === n));
-  const isAdmin = user.role === "admin";
 
   return (
     <>

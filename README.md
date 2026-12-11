@@ -14,7 +14,9 @@ pnpm db:migrate
 pnpm dev
 ```
 
-Sign in at `/login` with an email in `ADMIN_EMAILS`. Without `RESEND_API_KEY`, the sign-in link prints to the server log. Invite teammates from **Team**; each invite emails a sign-in link. Nobody else can sign in.
+Sign in at `/login` with an email in `ADMIN_EMAILS` and create your workspace. Without `RESEND_API_KEY`, the sign-in link prints to the server log. Invite teammates from **Team**; each invite emails a sign-in link. Nobody else can sign in.
+
+Each company is a workspace (Better Auth's organization plugin), with owner, admin, and member roles. Posts and shares carry an `organizationId`, and every query filters on the session's active workspace. Only `ADMIN_EMAILS` can create workspaces; someone on several teams switches between them from the sidebar.
 
 ## Two ways to share
 
@@ -42,4 +44,4 @@ Tokens last 60 days and self-serve apps get no refresh token, so teammates recon
 - `src/lib/auth.ts`: Better Auth config, invite-only sign-in, and the LinkedIn and X providers with posting scopes
 - `src/lib/networks.ts`: publishing and composer links per network. A new network is one more entry here plus a Better Auth provider.
 - `src/app/(app)/actions.ts`: server actions for sharing, posts, and invites
-- `prisma/schema.prisma`: Better Auth tables plus `Post` and `Share`
+- `prisma/schema.prisma`: Better Auth tables (including workspaces) plus `Post` and `Share`

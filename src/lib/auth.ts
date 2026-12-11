@@ -1,8 +1,9 @@
 import "server-only";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
-import { magicLink } from "better-auth/plugins";
+import { magicLink, organization } from "better-auth/plugins";
 import { nextCookies } from "better-auth/next-js";
+import { cache } from "react";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
@@ -25,9 +26,6 @@ const twitter = optionalProvider("X", ["tweet.write"]);
 export const auth = betterAuth({
   database: prismaAdapter(db, { provider: "postgresql" }),
   user: {
-    additionalFields: {
-      role: { type: "string", defaultValue: "member", input: false },
-    },
     // goodfolk is invite-only: admins add teammates on the Team page, and only ADMIN_EMAILS can
     // create an account by signing in. LinkedIn and X are linked to an existing user, never signed up with.
     validateUserInfo: ({ user, source }) => {
@@ -44,13 +42,16 @@ export const auth = betterAuth({
         // get theirs from the invite.
         before: async (user) => {
           const local = user.email.split("@")[0];
-          return {
-            data: {
-              ...user,
-              name: user.name || local.charAt(0).toUpperCase() + local.slice(1),
-              ...(adminEmails.includes(user.email.toLowerCase()) && { role: "admin" }),
-            },
-          };
+          return { data: { ...user, name: user.name || local.charAt(0).toUpperCase() + local.slice(1) } };
+        },
+      },
+    },
+    session: {
+      create: {
+        // Open each new session in the person's first workspace.
+        before: async (session) => {
+          const member = await db.member.findFirst({ where: { userId: session.userId }, orderBy: { createdAt: "asc" } });
+          return { data: { ...session, activeOrganizationId: member?.organizationId ?? null } };
         },
       },
     },
@@ -83,20 +84,42 @@ export const auth = betterAuth({
         });
       },
     }),
+    // Workspaces. Only ADMIN_EMAILS can create one; everyone else joins by invite.
+    organization({ allowUserToCreateOrganization: (user) => canCreateWorkspace(user.email) }),
     nextCookies(),
   ],
 });
 
 export const configuredNetworks: Network[] = [linkedin && "linkedin", twitter && "twitter"].filter(Boolean) as Network[];
 
-export async function getUser() {
+export const canCreateWorkspace = (email: string) => adminEmails.includes(email.toLowerCase());
+
+export type Role = "owner" | "admin" | "member";
+
+export const getSession = cache(async () => {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) redirect("/login");
-  return session.user as typeof session.user & { role: "admin" | "member" };
-}
+  return session;
+});
+
+// The signed-in person and their membership in the session's workspace. Every goodfolk query
+// filters on `organizationId` from here, so a removed member loses access on their next request.
+export const getMember = cache(async () => {
+  const { user, session } = await getSession();
+  const organizationId = session.activeOrganizationId;
+  const member = organizationId
+    ? await db.member.findUnique({
+        where: { organizationId_userId: { organizationId, userId: user.id } },
+        include: { organization: { select: { id: true, name: true } } },
+      })
+    : null;
+  if (!member) redirect("/workspaces");
+  const role = member.role as Role;
+  return { user, organizationId: member.organizationId, organization: member.organization, role, isAdmin: role !== "member" };
+});
 
 export async function requireAdmin() {
-  const user = await getUser();
-  if (user.role !== "admin") redirect("/");
-  return user;
+  const member = await getMember();
+  if (!member.isAdmin) redirect("/");
+  return member;
 }
