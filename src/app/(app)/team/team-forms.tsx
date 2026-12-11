@@ -1,43 +1,109 @@
 "use client";
 
-import { useActionState, useState, useTransition } from "react";
+import { useActionState, useState } from "react";
+import { Loader2, Mail, MoreHorizontal, UserPlus } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { invite, resendSignInLink } from "../actions";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { invite, resendSignInLink, type InviteResult } from "../actions";
 
-export function InviteForm() {
-  const [message, action, pending] = useActionState(invite, null);
+const roles = [
+  { value: "member", label: "Member" },
+  { value: "admin", label: "Admin" },
+];
+
+export function InviteDialog() {
+  const [open, setOpen] = useState(false);
+  const [result, action, pending] = useActionState<InviteResult | null, FormData>(async (prev, form) => {
+    const next = await invite(prev, form);
+    if (next.ok) {
+      toast.success(next.message);
+      setOpen(false);
+    }
+    return next;
+  }, null);
+
   return (
-    <form action={action} className="space-y-2">
-      <div className="flex flex-wrap gap-2">
-        <Input name="name" placeholder="Name" required className="flex-1" />
-        <Input name="email" type="email" placeholder="Email" required className="flex-1" />
-        <select name="role" className="rounded-md border bg-background px-3 text-sm">
-          <option value="member">Member</option>
-          <option value="admin">Admin</option>
-        </select>
-        <Button type="submit" disabled={pending}>Invite</Button>
-      </div>
-      {message && <p className="text-sm text-muted-foreground">{message}</p>}
-    </form>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger render={<Button size="sm" />}>
+        <UserPlus />
+        Invite teammate
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-md">
+        <form action={action} className="grid gap-4">
+          <DialogHeader>
+            <DialogTitle>Invite a teammate</DialogTitle>
+            <DialogDescription>They&apos;ll get an email with a link to sign in.</DialogDescription>
+          </DialogHeader>
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="invite-name">Name</FieldLabel>
+              <Input id="invite-name" name="name" required placeholder="Ana Li" />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="invite-email">Work email</FieldLabel>
+              <Input id="invite-email" name="email" type="email" required placeholder="ana@company.com" />
+            </Field>
+            <Field>
+              <FieldLabel>Role</FieldLabel>
+              <Select name="role" items={roles} defaultValue="member">
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {roles.map((r) => (
+                    <SelectItem key={r.value} value={r.value}>
+                      {r.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+            {result && !result.ok && <FieldError>{result.message}</FieldError>}
+          </FieldGroup>
+          <DialogFooter>
+            <DialogClose render={<Button variant="outline" type="button" />}>Cancel</DialogClose>
+            <Button type="submit" disabled={pending}>
+              {pending && <Loader2 className="animate-spin" />}
+              Send invite
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
-export function ResendLinkButton({ email }: { email: string }) {
-  const [sent, setSent] = useState(false);
-  const [pending, startTransition] = useTransition();
+export function MemberMenu({ email }: { email: string }) {
   return (
-    <button
-      className="text-sm text-muted-foreground underline"
-      disabled={pending || sent}
-      onClick={() =>
-        startTransition(async () => {
-          await resendSignInLink(email);
-          setSent(true);
-        })
-      }
-    >
-      {sent ? "Link sent" : "Email sign-in link"}
-    </button>
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={`Actions for ${email}`} />}>
+        <MoreHorizontal />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem
+          onClick={async () => {
+            await resendSignInLink(email);
+            toast.success(`Sign-in link sent to ${email}`);
+          }}
+        >
+          <Mail />
+          Email sign-in link
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

@@ -103,17 +103,19 @@ const inviteSchema = z.object({
   role: z.enum(["member", "admin"]),
 });
 
+export type InviteResult = { ok: boolean; message: string };
+
 // Adds the teammate and emails them a sign-in link.
-export async function invite(_prev: string | null, form: FormData) {
+export async function invite(_prev: InviteResult | null, form: FormData): Promise<InviteResult> {
   await requireAdmin();
   const parsed = inviteSchema.safeParse(Object.fromEntries(form));
-  if (!parsed.success) return parsed.error.issues[0].message;
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0].message };
   const { name, email, role } = parsed.data;
-  if (await db.user.findUnique({ where: { email } })) return `${email} is already on the team.`;
+  if (await db.user.findUnique({ where: { email } })) return { ok: false, message: `${email} is already on the team.` };
   await db.user.create({ data: { id: crypto.randomUUID(), name, email, role } });
   await sendSignInLink(email);
   revalidatePath("/team");
-  return `Invited ${name}. They'll get a sign-in link by email.`;
+  return { ok: true, message: `Invited ${name}. They'll get a sign-in link by email.` };
 }
 
 export async function resendSignInLink(email: string) {

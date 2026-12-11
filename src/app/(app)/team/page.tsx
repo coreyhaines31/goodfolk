@@ -1,8 +1,14 @@
+import { NetworkIcon } from "@/components/network-icon";
+import { PageBody, PageHeader } from "@/components/page-header";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { networks, type Network } from "@/lib/networks";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { InviteForm, ResendLinkButton } from "./team-forms";
+import { initials } from "@/lib/format";
+import type { Network } from "@/lib/networks";
+import { InviteDialog, MemberMenu } from "./team-forms";
 
 export default async function TeamPage() {
   await requireAdmin();
@@ -11,39 +17,73 @@ export default async function TeamPage() {
     include: {
       accounts: { where: { providerId: { in: ["linkedin", "twitter"] } }, select: { providerId: true } },
       _count: { select: { shares: true } },
+      sessions: { take: 1, select: { id: true } },
     },
   });
 
   return (
     <>
-      <h1 className="mb-6 text-2xl font-bold">Team</h1>
-      <InviteForm />
-      <Table className="mt-6 rounded-md border bg-background">
-        <TableHeader>
-          <TableRow>
-            <TableHead>Name</TableHead>
-            <TableHead>Email</TableHead>
-            <TableHead>Role</TableHead>
-            <TableHead>Connected</TableHead>
-            <TableHead>Shares</TableHead>
-            <TableHead />
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {members.map((m) => (
-            <TableRow key={m.id}>
-              <TableCell>{m.name}</TableCell>
-              <TableCell>{m.email}</TableCell>
-              <TableCell className="capitalize">{m.role}</TableCell>
-              <TableCell>{m.accounts.map((a) => networks[a.providerId as Network].label).join(", ") || "—"}</TableCell>
-              <TableCell>{m._count.shares}</TableCell>
-              <TableCell className="text-right">
-                <ResendLinkButton email={m.email} />
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+      <PageHeader
+        title="Team"
+        description="Invite teammates and see who's connected and sharing."
+        actions={<InviteDialog />}
+      />
+      <PageBody>
+        <Card>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Teammate</TableHead>
+                  <TableHead>Role</TableHead>
+                  <TableHead>Connected</TableHead>
+                  <TableHead className="text-right">Shares</TableHead>
+                  <TableHead className="w-10" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {members.map((m) => (
+                  <TableRow key={m.id}>
+                    <TableCell>
+                      <div className="flex items-center gap-3">
+                        <Avatar>
+                          {m.image && <AvatarImage src={m.image} alt={m.name} />}
+                          <AvatarFallback>{initials(m.name)}</AvatarFallback>
+                        </Avatar>
+                        <div className="grid leading-tight">
+                          <span className="font-medium">{m.name}</span>
+                          <span className="text-xs text-muted-foreground">{m.email}</span>
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      {m.sessions.length === 0 ? (
+                        <Badge variant="outline">Invited</Badge>
+                      ) : (
+                        <Badge variant={m.role === "admin" ? "default" : "secondary"} className="capitalize">
+                          {m.role}
+                        </Badge>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-2">
+                        {m.accounts.length === 0 && <span className="text-muted-foreground">—</span>}
+                        {m.accounts.map((a) => (
+                          <NetworkIcon key={a.providerId} network={a.providerId as Network} />
+                        ))}
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{m._count.shares}</TableCell>
+                    <TableCell>
+                      <MemberMenu email={m.email} />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      </PageBody>
     </>
   );
 }

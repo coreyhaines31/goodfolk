@@ -1,50 +1,34 @@
-import Link from "next/link";
 import { Suspense } from "react";
+import { AppSidebar } from "@/components/app-sidebar";
+import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import { Skeleton } from "@/components/ui/skeleton";
 import { getUser } from "@/lib/auth";
-import { SignOutButton } from "./sign-out-button";
 
-// Every page here reads the session, so pages render inside the boundary below.
+// Everything here reads the session, so the sidebar and pages stream in behind Suspense.
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
-    <>
-      <header className="border-b bg-background">
-        <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <Link href="/" className="text-lg font-bold text-emerald-700">
-            goodfolk
-          </Link>
-          <Suspense>
-            <Nav />
-          </Suspense>
-        </div>
-      </header>
-      <main className="mx-auto w-full max-w-3xl px-4 py-8">
-        <Suspense fallback={<p className="text-muted-foreground">Loading…</p>}>{children}</Suspense>
-      </main>
-    </>
+    <SidebarProvider>
+      <Suspense>
+        <SessionSidebar />
+      </Suspense>
+      <SidebarInset>
+        <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
+      </SidebarInset>
+    </SidebarProvider>
   );
 }
 
-async function Nav() {
-  const user = await getUser();
-  const links = [
-    ["/", "Feed"],
-    ["/leaderboard", "Leaderboard"],
-    ["/connections", "Connections"],
-    ...(user.role === "admin"
-      ? [
-          ["/posts/new", "New post"],
-          ["/team", "Team"],
-        ]
-      : []),
-  ];
+async function SessionSidebar() {
+  const { name, email, image, role } = await getUser();
+  return <AppSidebar user={{ name, email, image, role }} />;
+}
+
+function PageSkeleton() {
   return (
-    <nav className="flex flex-wrap items-center gap-4 text-sm">
-      {links.map(([href, label]) => (
-        <Link key={href} href={href} className="hover:text-emerald-700">
-          {label}
-        </Link>
-      ))}
-      <SignOutButton />
-    </nav>
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-4 py-20 md:px-8">
+      <Skeleton className="h-8 w-48" />
+      <Skeleton className="h-4 w-80" />
+      <Skeleton className="mt-4 h-64 w-full" />
+    </div>
   );
 }

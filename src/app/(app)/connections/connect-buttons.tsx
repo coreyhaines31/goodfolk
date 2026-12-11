@@ -1,15 +1,17 @@
 "use client";
 
 import { useTransition } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
-import type { Network } from "@/lib/networks";
+import { networks, type Network } from "@/lib/networks";
 import { disconnect } from "../actions";
 
 export function ConnectButtons({ network, connected }: { network: Network; connected: boolean }) {
   const [pending, startTransition] = useTransition();
+  const { label } = networks[network];
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex items-center gap-2">
       <Button
         variant={connected ? "outline" : "default"}
         disabled={pending}
@@ -20,16 +22,21 @@ export function ConnectButtons({ network, connected }: { network: Network; conne
           })
         }
       >
-        {connected ? "Reconnect" : "Connect"}
+        {connected ? "Reconnect" : `Connect ${label}`}
       </Button>
       {connected && (
-        <button
-          className="text-sm text-muted-foreground underline"
+        <Button
+          variant="ghost"
           disabled={pending}
-          onClick={() => startTransition(() => disconnect(network))}
+          onClick={() =>
+            startTransition(async () => {
+              await disconnect(network);
+              toast.success(`Disconnected ${label}`);
+            })
+          }
         >
           Disconnect
-        </button>
+        </Button>
       )}
     </div>
   );
