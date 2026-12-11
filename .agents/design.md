@@ -1,7 +1,7 @@
 # Creative Direction — goodfolk
 <!-- This file is .agents/design.md. It's the living creative-direction record: read it before deciding, append after deciding. -->
 
-*Last updated: 2026-12-11 · Status: direction chosen and approved*
+*Last updated: 2026-12-11 · Status: direction approved, logo locked*
 *Depth: Revolution · Source: .agents/brand-strategy.md + .agents/brand.md, 2026-12-11*
 *Chosen direction: Folk Press, revised · Published copy: https://ampcode.com/artifacts/visuals/goodfolk-creative-directions-10248fe1-7dce-43f0-ad15-7812c2162658*
 
