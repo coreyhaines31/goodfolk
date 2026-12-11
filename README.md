@@ -39,11 +39,24 @@ Tokens last 60 days and self-serve apps get no refresh token, so teammates recon
 2. In **User authentication settings**, turn on OAuth 2.0 as a **Web App** (confidential client) with **Read and write** permissions, and add the callback `BETTER_AUTH_URL/api/auth/callback/twitter`.
 3. Set `X_CLIENT_ID` and `X_CLIENT_SECRET`.
 
+## The program: scheduling, analytics, competitions
+
+**Your week** lets each teammate make a few posts their own and time them. `/api/cron/publish` runs every minute and posts what's due from the teammate's own account. A post that fails keeps its text, shows on Your week with "Post it now" and "Edit and reschedule", and emails its author.
+
+**Analytics** reads numbers back once a day through `/api/cron/metrics`: X impressions, likes, replies, reposts, and followers with each person's own token; LinkedIn likes, comments, reposts, and followers through Treg when `TREG_API_KEY` is set. LinkedIn impressions need LinkedIn's Community Management API approval, so competitions that score impressions count X only until then. Teammates add their LinkedIn profile link on **Connections**.
+
+**Competitions** (admins) set a period, a scoring rule (posts, impressions, engagements, impressions per follower, engagement rate, follower growth or growth %), networks, a prize, and per-person adjustments (score × multiplier + bonus, or sit out). The Leaderboard shows the top half with rank and the gap to the person ahead; everyone below the middle is listed by name as "still climbing" and sees only their own score and gap.
+
+Both jobs need `Authorization: Bearer $CRON_SECRET`. On Vercel, `vercel.json` schedules them (the per-minute publish job needs a Pro plan). Elsewhere, call them from any cron.
+
 ## Where things live
 
 - `src/lib/auth.ts`: Better Auth config, invite-only sign-in, and the LinkedIn and X providers with posting scopes
 - `src/lib/networks.ts`: publishing and composer links per network. A new network is one more entry here plus a Better Auth provider.
 - `src/app/(app)/actions.ts`: server actions for sharing, posts, and invites
+- `src/lib/publish.ts`: the one publish path, used by "Post to" and scheduled posts
+- `src/lib/jobs/`: the publish and metrics jobs behind `/api/cron/[job]`
+- `src/lib/metrics.ts`: per-person stats, scoring rules, and ranking
 - `prisma/schema.prisma`: Better Auth tables (including workspaces) plus `Post` and `Share`
 
 ## License

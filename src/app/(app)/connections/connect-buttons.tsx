@@ -1,11 +1,13 @@
 "use client";
 
-import { useTransition } from "react";
+import { useActionState, useTransition } from "react";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
 import { networks, type Network } from "@/lib/networks";
-import { disconnect } from "../actions";
+import { disconnect, saveLinkedinUrl } from "../actions";
 
 export function ConnectButtons({ network, connected }: { network: Network; connected: boolean }) {
   const [pending, startTransition] = useTransition();
@@ -39,5 +41,29 @@ export function ConnectButtons({ network, connected }: { network: Network; conne
         </Button>
       )}
     </div>
+  );
+}
+
+// LinkedIn's sign-in doesn't share the profile link, and analytics needs it to read likes,
+// comments, and followers.
+export function LinkedinUrlForm({ current }: { current: string }) {
+  const [error, action, pending] = useActionState(async (prev: string | null, form: FormData) => {
+    const next = await saveLinkedinUrl(prev, form);
+    if (!next) toast.success("Saved your LinkedIn profile");
+    return next;
+  }, null);
+  return (
+    <form action={action} className="px-(--card-spacing) pb-(--card-spacing)">
+      <Field>
+        <FieldLabel htmlFor="linkedinUrl">Your profile link</FieldLabel>
+        <div className="flex gap-2">
+          <Input id="linkedinUrl" name="linkedinUrl" defaultValue={current} placeholder="https://www.linkedin.com/in/your-name" />
+          <Button type="submit" variant="outline" disabled={pending}>
+            Save
+          </Button>
+        </div>
+        {error ? <FieldError>{error}</FieldError> : <FieldDescription>For your likes, comments, and follower numbers on Analytics.</FieldDescription>}
+      </Field>
+    </form>
   );
 }

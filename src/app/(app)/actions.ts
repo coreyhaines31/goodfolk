@@ -6,7 +6,8 @@ import { headers } from "next/headers";
 import { z } from "zod";
 import { auth, getMember, requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { networks, type Network } from "@/lib/networks";
+import type { Network } from "@/lib/networks";
+import { publishShare } from "@/lib/publish";
 
 const network = z.enum(["linkedin", "twitter"]);
 
@@ -24,32 +25,9 @@ export async function postToNetwork(postId: string, net: Network, text: string):
   const { user, organizationId } = await getMember();
   network.parse(net);
   const post = await activePost(organizationId, postId);
-  const account = await db.account.findFirst({ where: { userId: user.id, providerId: net } });
-  const { label } = networks[net];
-  if (!account) return { ok: false, error: `Connect ${label} first.`, reconnect: true };
-
-  let accessToken: string;
-  try {
-    // Refreshes X tokens when they're near expiry. LinkedIn self-serve apps get no refresh
-    // token, so an expired LinkedIn token fails here and the teammate reconnects.
-    ({ accessToken } = await auth.api.getAccessToken({ body: { accountId: account.id, userId: user.id } }));
-  } catch {
-    return { ok: false, error: `Your ${label} connection expired. Reconnect it to keep posting.`, reconnect: true };
-  }
-
-  try {
-    const url = await networks[net].publish(accessToken, account.accountId, {
-      text: text.trim(),
-      linkUrl: post.linkUrl,
-      title: post.title,
-    });
-    await db.share.create({ data: { organizationId, postId, userId: user.id, network: net, method: "api", externalUrl: url } });
-    revalidatePath("/");
-    return { ok: true, url };
-  } catch (err) {
-    console.error(err);
-    return { ok: false, error: `${label} didn't accept the post. ${(err as Error).message.slice(0, 300)}` };
-  }
+  const result = await publishShare({ organizationId, userId: user.id, post, network: net, text });
+  if (result.ok) revalidatePath("/");
+  return result.ok ? { ok: true, url: result.url } : result;
 }
 
 // The teammate opened the network's own post box. We count the click as a share.
@@ -59,6 +37,22 @@ export async function recordComposerShare(postId: string, net: Network) {
   await activePost(organizationId, postId);
   await db.share.create({ data: { organizationId, postId, userId: user.id, network: net, method: "composer" } });
   revalidatePath("/");
+}
+
+const linkedinUrl = z
+  .string()
+  .trim()
+  .transform((s) => s.replace(/[?#].*$/, "").replace(/\/$/, ""))
+  .pipe(z.union([z.literal(""), z.string().regex(/^https:\/\/(www\.)?linkedin\.com\/in\/[^/]+$/, "Paste your profile link, like https://www.linkedin.com/in/your-name")]));
+
+// The public profile analytics reads LinkedIn numbers from. It belongs to the person, not the workspace.
+export async function saveLinkedinUrl(_prev: string | null, form: FormData) {
+  const { user } = await getMember();
+  const parsed = linkedinUrl.safeParse(form.get("linkedinUrl") ?? "");
+  if (!parsed.success) return parsed.error.issues[0].message;
+  await db.user.update({ where: { id: user.id }, data: { linkedinUrl: parsed.data || null } });
+  revalidatePath("/connections");
+  return null;
 }
 
 export async function disconnect(net: Network) {

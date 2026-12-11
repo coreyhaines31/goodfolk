@@ -4,6 +4,7 @@
 export type Network = "linkedin" | "twitter";
 
 type Content = { text: string; linkUrl?: string | null; title: string };
+type Published = { id: string; url: string };
 
 export const networks = {
   linkedin: {
@@ -11,7 +12,7 @@ export const networks = {
     // Self-serve "Share on LinkedIn" gives w_member_social. Tokens last 60 days with no refresh
     // token, so teammates reconnect after that. Reading posts back needs LinkedIn's reviewed
     // Community Management API, so goodfolk keeps the post URL it gets at publish time.
-    async publish(accessToken: string, personId: string, { text, linkUrl, title }: Content) {
+    async publish(accessToken: string, personId: string, { text, linkUrl, title }: Content): Promise<Published> {
       const body: Record<string, unknown> = {
         author: `urn:li:person:${personId}`,
         commentary: escapeLittleText(text),
@@ -34,7 +35,8 @@ export const networks = {
         body: JSON.stringify(body),
       });
       if (!res.ok) throw new Error(`LinkedIn returned ${res.status}: ${await res.text()}`);
-      return `https://www.linkedin.com/feed/update/${res.headers.get("x-restli-id")}/`;
+      const id = res.headers.get("x-restli-id") ?? "";
+      return { id, url: `https://www.linkedin.com/feed/update/${id}/` };
     },
     composerUrl({ text, linkUrl }: Pick<Content, "text" | "linkUrl">) {
       const full = linkUrl ? `${text}\n\n${linkUrl}` : text;
@@ -44,7 +46,7 @@ export const networks = {
   twitter: {
     label: "X",
     // Pay-per-use X API: $0.015 per post, $0.20 when the post contains a link (Dec 2026 rates).
-    async publish(accessToken: string, _userId: string, { text, linkUrl }: Content) {
+    async publish(accessToken: string, _userId: string, { text, linkUrl }: Content): Promise<Published> {
       const res = await fetch("https://api.x.com/2/tweets", {
         method: "POST",
         headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
@@ -52,7 +54,7 @@ export const networks = {
       });
       if (!res.ok) throw new Error(`X returned ${res.status}: ${await res.text()}`);
       const { data } = (await res.json()) as { data: { id: string } };
-      return `https://x.com/i/status/${data.id}`;
+      return { id: data.id, url: `https://x.com/i/status/${data.id}` };
     },
     composerUrl({ text, linkUrl }: Pick<Content, "text" | "linkUrl">) {
       const params = new URLSearchParams({ text });

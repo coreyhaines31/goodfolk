@@ -6,7 +6,7 @@ import { configuredNetworks, getMember } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { daysUntil } from "@/lib/format";
 import { networks, type Network } from "@/lib/networks";
-import { ConnectButtons } from "./connect-buttons";
+import { ConnectButtons, LinkedinUrlForm } from "./connect-buttons";
 
 const about: Record<Network, string> = {
   linkedin: "Post to your LinkedIn profile. LinkedIn asks you to reconnect every 60 days.",
@@ -15,6 +15,7 @@ const about: Record<Network, string> = {
 
 export default async function ConnectionsPage() {
   const { user } = await getMember();
+  const profile = await db.user.findUnique({ where: { id: user.id }, select: { linkedinUrl: true } });
   const accounts = await db.account.findMany({
     where: { userId: user.id, providerId: { in: ["linkedin", "twitter"] } },
     select: { providerId: true, accessTokenExpiresAt: true },
@@ -63,6 +64,7 @@ export default async function ConnectionsPage() {
                   )}
                   {days !== null && days > 7 && <span className="text-xs text-muted-foreground">Renew in {days} days</span>}
                 </CardFooter>
+                {net === "linkedin" && account && <LinkedinUrlForm current={profile?.linkedinUrl ?? ""} />}
               </Card>
             );
           })}

@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Amp's local working files.
+    ".amp/**",
   ]),
 ]);
 

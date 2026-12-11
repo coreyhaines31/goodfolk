@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Check, ChevronsUpDown, Link2, LogOut, Monitor, Moon, Newspaper, PenSquare, Plus, Sun, Trophy, Users } from "lucide-react";
+import { CalendarDays, ChartNoAxesColumn, Check, ChevronsUpDown, Link2, LogOut, Medal, Monitor, Moon, Newspaper, PenSquare, Plus, Sun, Trophy, Users } from "lucide-react";
 import { useTheme } from "next-themes";
 import { Logo } from "@/components/logo";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -40,12 +40,15 @@ type Workspace = { id: string; name: string };
 
 const shareNav = [
   { href: "/", label: "Feed", icon: Newspaper },
+  { href: "/plan", label: "Your week", icon: CalendarDays },
   { href: "/leaderboard", label: "Leaderboard", icon: Trophy },
+  { href: "/analytics", label: "Analytics", icon: ChartNoAxesColumn },
   { href: "/connections", label: "Connections", icon: Link2 },
 ];
 const adminNav = [
   { href: "/posts/new", label: "New post", icon: PenSquare },
   { href: "/team", label: "Team", icon: Users },
+  { href: "/competitions", label: "Competitions", icon: Medal },
 ];
 
 export function AppSidebar({

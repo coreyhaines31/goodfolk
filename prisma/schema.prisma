@@ -23,6 +23,12 @@ model User {
   shares        Share[]
   members       Member[]
   invitations   Invitation[]
+  // Their public LinkedIn profile URL. LinkedIn's sign-in doesn't share it, so they paste it on
+  // Connections; analytics reads LinkedIn likes, comments, and followers from it.
+  linkedinUrl   String?
+  scheduled     ScheduledShare[]
+  followers     FollowerSample[]
+  adjustments   CompetitionAdjustment[]
 
   @@map("user")
 }
@@ -90,6 +96,8 @@ model Organization {
   invitations Invitation[]
   posts       Post[]
   shares      Share[]
+  scheduled   ScheduledShare[]
+  competitions Competition[]
 
   @@map("organization")
 }
@@ -142,6 +150,7 @@ model Post {
   createdBy      User         @relation(fields: [createdById], references: [id])
   createdAt      DateTime     @default(now())
   shares         Share[]
+  scheduled      ScheduledShare[]
 
   @@index([organizationId, createdAt])
 }
@@ -159,9 +168,90 @@ model Share {
   // which counts the click whether or not they pressed Post.
   method         String
   externalUrl    String?
+  // The network's own ID for the post (LinkedIn share URN, X post ID) and the text that went out,
+  // for posts goodfolk published. Analytics matches on them.
+  externalId     String?
+  text           String?
+  // Latest numbers from the daily sync. Null means not measured: LinkedIn impressions need the
+  // Community Management API, and composer shares have no ID to look up.
+  impressions    Int?
+  likes          Int?
+  comments       Int?
+  reposts        Int?
+  metricsAt      DateTime?
   createdAt      DateTime     @default(now())
 
   @@index([postId])
   @@index([organizationId, createdAt])
   @@index([userId, createdAt])
+}
+
+// A post a teammate wrote and timed during their weekly session. The cron job publishes it from
+// their own account at scheduledFor. A failure keeps the text and tells them.
+model ScheduledShare {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  postId         String
+  post           Post         @relation(fields: [postId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  network        String
+  text           String
+  scheduledFor   DateTime
+  status         String // "scheduled" | "posting" | "posted" | "failed"
+  error          String?
+  shareId        String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([status, scheduledFor])
+  @@index([organizationId, userId, scheduledFor])
+}
+
+// One reading of a person's follower count on one network per day.
+model FollowerSample {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  network   String
+  followers Int
+  sampledOn DateTime @db.Date
+
+  @@unique([userId, network, sampledOn])
+}
+
+model Competition {
+  id             String                  @id @default(cuid())
+  organizationId String
+  organization   Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  startsAt       DateTime
+  endsAt         DateTime
+  // "posts" | "impressions" | "likes" | "impressions_per_follower" | "engagement_rate" |
+  // "follower_growth" | "follower_growth_pct"
+  rule           String
+  network        String // "all" | "linkedin" | "twitter"
+  prize          String?
+  createdById    String
+  createdAt      DateTime                @default(now())
+  adjustments    CompetitionAdjustment[]
+
+  @@index([organizationId, endsAt])
+}
+
+// Evens the field for one person: their score is multiplied, then the bonus is added. Excluded
+// people don't appear in the standings.
+model CompetitionAdjustment {
+  id            String      @id @default(cuid())
+  competitionId String
+  competition   Competition @relation(fields: [competitionId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  multiplier    Float       @default(1)
+  bonus         Float       @default(0)
+  excluded      Boolean     @default(false)
+  note          String?
+
+  @@unique([competitionId, userId])
 }
