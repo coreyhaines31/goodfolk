@@ -15,13 +15,15 @@ const adminEmails = (process.env.ADMIN_EMAILS ?? "")
   .map((e) => e.trim().toLowerCase())
   .filter(Boolean);
 
-const optionalProvider = (id: string, scope: string[]) =>
+const optionalProvider = (id: string, scope: string[], options: { disableDefaultScope?: boolean } = {}) =>
   process.env[`${id}_CLIENT_ID`] && process.env[`${id}_CLIENT_SECRET`]
-    ? { clientId: process.env[`${id}_CLIENT_ID`]!, clientSecret: process.env[`${id}_CLIENT_SECRET`]!, scope }
+    ? { clientId: process.env[`${id}_CLIENT_ID`]!, clientSecret: process.env[`${id}_CLIENT_SECRET`]!, scope, ...options }
     : undefined;
 
 const linkedin = optionalProvider("LINKEDIN", ["w_member_social"]);
-const twitter = optionalProvider("X", ["tweet.write"]);
+// Better Auth's X defaults add users.email, which X may refuse for this app. X is only linked to a
+// signed-in teammate, so we never need the email: ask for exactly what posting and metrics use.
+const twitter = optionalProvider("X", ["users.read", "tweet.read", "tweet.write", "offline.access"], { disableDefaultScope: true });
 
 export const auth = betterAuth({
   database: prismaAdapter(db, { provider: "postgresql" }),
