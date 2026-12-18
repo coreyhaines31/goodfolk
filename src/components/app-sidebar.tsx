@@ -136,14 +136,22 @@ function NavGroup({ label, items }: { label: string; items: typeof shareNav }) {
       <SidebarGroupLabel>{label}</SidebarGroupLabel>
       <SidebarGroupContent>
         <SidebarMenu>
-          {items.map(({ href, label, icon: Icon }) => (
-            <SidebarMenuItem key={href}>
-              <SidebarMenuButton isActive={pathname === href} tooltip={label} render={<Link href={href} />}>
-                <Icon />
-                <span>{label}</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          ))}
+          {items.map(({ href, label, icon: Icon }) => {
+            const current = pathname === href || pathname.startsWith(`${href}/`);
+            return (
+              <SidebarMenuItem key={href}>
+                <SidebarMenuButton
+                  className="group/nav data-active:inset-ring data-active:inset-ring-sidebar-primary/20 focus-visible:bg-sidebar-accent motion-reduce:transition-none"
+                  isActive={current}
+                  tooltip={label}
+                  render={<Link href={href} aria-current={current ? "page" : undefined} />}
+                >
+                  <Icon className="group-hover/nav:text-sidebar-primary motion-safe:transition-[color,scale,rotate] motion-safe:duration-[160ms] motion-safe:ease-out motion-safe:group-hover/nav:scale-112 motion-safe:group-hover/nav:-rotate-6 motion-safe:group-active/nav:scale-90 motion-safe:group-active/nav:rotate-6 motion-safe:group-active/nav:duration-[60ms]" />
+                  <span>{label}</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            );
+          })}
         </SidebarMenu>
       </SidebarGroupContent>
     </SidebarGroup>
