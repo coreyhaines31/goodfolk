@@ -2,7 +2,7 @@
 
 Employee-generated content for a small team. An admin posts something worth sharing, with suggested text for LinkedIn and X. Teammates edit the text to sound like themselves and share it from their own accounts. A leaderboard shows who's sharing.
 
-Built with Next.js 16, Prisma 7 (Postgres), Better Auth, Tailwind, shadcn/ui, and Resend.
+Built with Next.js 16, Prisma 7 (Postgres), Better Auth, Tailwind, shadcn/ui, and PostShiba.
 
 ## Run it locally
 
@@ -14,7 +14,7 @@ pnpm db:migrate
 pnpm dev
 ```
 
-Sign in at `/login` with an email in `ADMIN_EMAILS` and create your workspace. Without `RESEND_API_KEY`, the sign-in link prints to the server log. Invite teammates from **Team**; each invite emails a sign-in link. Nobody else can sign in.
+Sign in at `/login` with an email in `ADMIN_EMAILS` and create your workspace. Without `POSTSHIBA_API_KEY`, the sign-in link prints to the server log. Invite teammates from **Team**; each invite emails a sign-in link. Nobody else can sign in.
 
 Each company is a workspace (Better Auth's organization plugin), with owner, admin, and member roles. Posts and shares carry an `organizationId`, and every query filters on the session's active workspace. Only `ADMIN_EMAILS` can create workspaces; someone on several teams switches between them from the sidebar.
 
