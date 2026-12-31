@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Script from "next/script";
 import { Archivo, Atkinson_Hyperlegible } from "next/font/google";
 import { ThemeProvider } from "next-themes";
 import { Toaster } from "@/components/ui/sonner";
@@ -22,6 +23,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <TooltipProvider>{children}</TooltipProvider>
           <Toaster position="bottom-right" />
         </ThemeProvider>
+        {/* TracerKit loads Headstream and Fathom; don't add them separately. */}
+        <Script src="https://tracerkit.com/t.js" data-key="tk_qNGqIzSNXjZxR6su" />
       </body>
     </html>
   );
