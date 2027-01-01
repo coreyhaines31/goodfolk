@@ -43,8 +43,6 @@ export async function scheduleShare(input: z.input<typeof scheduleSchema>): Prom
   } else {
     const draft = await db.draft.findFirst({ where: { id: draftId!, organizationId, userId: user.id }, select: { id: true } });
     if (!draft) return { ok: false, error: "That draft is no longer available." };
-    // A draft has at most one post waiting to go out; scheduling again moves it.
-    id ??= (await db.scheduledShare.findFirst({ where: { draftId, userId: user.id, status: { in: ["scheduled", "failed"] } }, select: { id: true } }))?.id;
   }
   if (network === "twitter" && [...text].length + (linkUrl ? 24 : 0) > 280) {
     return { ok: false, error: "X allows 280 characters, including the link." };
@@ -52,15 +50,27 @@ export async function scheduleShare(input: z.input<typeof scheduleSchema>): Prom
   const account = await db.account.findFirst({ where: { userId: user.id, providerId: network }, select: { id: true } });
   if (!account) return { ok: false, error: `Connect ${label} on Connections to schedule posts there.` };
 
-  if (id) {
-    const { count } = await db.scheduledShare.updateMany({
-      where: { id, organizationId, userId: user.id, status: { in: ["scheduled", "failed"] } },
-      data: { postId, draftId, network, text, scheduledFor, status: "scheduled", error: null },
-    });
-    if (count === 0) return { ok: false, error: "That post already went out." };
-  } else {
-    await db.scheduledShare.create({ data: { organizationId, userId: user.id, postId, draftId, network, text, scheduledFor, status: "scheduled" } });
-  }
+  // For a draft, this takes the same lock on the draft row as "Post now" (postDraft) and refuses
+  // while it's going out, so a new schedule can't slip in beside an immediate post.
+  const error = await db.$transaction(async (tx) => {
+    if (draftId) {
+      await tx.$queryRaw`SELECT id FROM "Draft" WHERE id = ${draftId} FOR UPDATE`;
+      if ((await tx.scheduledShare.count({ where: { draftId, status: "posting" } })) > 0) return "This draft is going out right now. Try again in a moment.";
+      // A draft has at most one post waiting to go out; scheduling again moves it.
+      id ??= (await tx.scheduledShare.findFirst({ where: { draftId, userId: user.id, status: { in: ["scheduled", "failed"] } }, select: { id: true } }))?.id;
+    }
+    if (id) {
+      const { count } = await tx.scheduledShare.updateMany({
+        where: { id, organizationId, userId: user.id, status: { in: ["scheduled", "failed"] } },
+        data: { postId, draftId, network, text, scheduledFor, status: "scheduled", error: null },
+      });
+      if (count === 0) return "That post already went out.";
+    } else {
+      await tx.scheduledShare.create({ data: { organizationId, userId: user.id, postId, draftId, network, text, scheduledFor, status: "scheduled" } });
+    }
+    return null;
+  });
+  if (error) return { ok: false, error };
   // The draft keeps the words that will go out.
   if (draftId) {
     await db.draft.update({ where: { id: draftId }, data: { network, text } });

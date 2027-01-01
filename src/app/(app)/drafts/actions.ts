@@ -37,47 +37,56 @@ export async function postDraft(id: string, input: z.input<typeof draftSchema>):
   if (!text.trim()) return { ok: false, error: "Write something to post." };
   await db.draft.update({ where: { id: draft.id }, data: { network, text } });
 
-  // Once it goes out now, anything of it still waiting would post the same text again. Take those
-  // rows away before posting so the cron can't claim one meanwhile, and put them back if the post
-  // fails. Each row is removed only while it's still waiting; one the cron claimed is left alone.
-  const pending = await db.scheduledShare.findMany({ where: { organizationId, userId: user.id, draftId: draft.id, status: { in: ["scheduled", "failed"] } } });
-  const held: typeof pending = [];
-  for (const row of pending) {
-    const { count } = await db.scheduledShare.deleteMany({ where: { id: row.id, status: row.status } });
-    if (count > 0) held.push(row);
-  }
-  const restore = async () => {
+  // One post of a draft at a time. Under a lock on the draft row (scheduleShare takes it too), take
+  // anything of it still waiting out of the cron's reach, so it can't go out again, and claim the
+  // draft with a "posting" row, the same mark the cron uses. The lock is released before the network
+  // call; the claim keeps a second "Post now" or a new schedule out until we're done.
+  const claimed = await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Draft" WHERE id = ${draft.id} FOR UPDATE`;
+    const pending = await tx.scheduledShare.findMany({ where: { organizationId, userId: user.id, draftId: draft.id, status: { in: ["scheduled", "failed"] } } });
+    const held: typeof pending = [];
+    for (const row of pending) {
+      // The cron claims rows without the lock, so take each one only while it's still waiting.
+      const { count } = await tx.scheduledShare.deleteMany({ where: { id: row.id, status: row.status } });
+      if (count > 0) held.push(row);
+    }
+    // Nothing of it is claimable now, so if nothing is posting it at this point, nothing will start.
+    if ((await tx.scheduledShare.count({ where: { draftId: draft.id, status: "posting" } })) > 0) return null;
+    const claim = await tx.scheduledShare.create({
+      data: { organizationId, userId: user.id, draftId: draft.id, network, text, scheduledFor: new Date(), status: "posting" },
+    });
+    return { claim, held };
+  });
+  if (!claimed) return { ok: false, error: "This draft is going out right now. Check your profile in a moment before posting it again." };
+  const { claim, held } = claimed;
+
+  // Nothing went out: drop the claim and put back what was waiting.
+  const release = async () => {
     try {
-      if (held.length > 0) await db.scheduledShare.createMany({ data: held });
+      await db.$transaction([db.scheduledShare.delete({ where: { id: claim.id } }), db.scheduledShare.createMany({ data: held })]);
     } catch (err) {
       console.error("Couldn't restore scheduled posts for draft", draft.id, err);
     }
     revalidatePath("/plan");
   };
 
-  // Nothing of it is claimable now, so if the cron isn't posting it at this point, it won't start.
-  if ((await db.scheduledShare.count({ where: { draftId: draft.id, status: "posting" } })) > 0) {
-    await restore();
-    return { ok: false, error: "This draft is going out right now. Check your profile in a moment before posting it again." };
-  }
-
   let result;
   try {
     result = await publishShare({ organizationId, userId: user.id, post: null, draftId: draft.id, network: network as Network, text });
   } catch (err) {
-    await restore();
+    await release();
     throw err;
   }
   if (!result.ok) {
-    await restore();
+    await release();
     return result;
   }
-  // It went out. Remove anything of it scheduled meanwhile (another tab, say), so the cron doesn't
-  // post it again. Failing here must not turn the post into an error.
+  // It went out. Failing to drop the claim must not turn the post into an error; the cron fails a
+  // stuck "posting" row after 15 minutes.
   try {
-    await db.scheduledShare.deleteMany({ where: { organizationId, userId: user.id, draftId: draft.id, status: { in: ["scheduled", "failed"] } } });
+    await db.scheduledShare.delete({ where: { id: claim.id } });
   } catch (err) {
-    console.error("Couldn't clear scheduled posts for posted draft", draft.id, err);
+    console.error("Couldn't clear the posting claim for draft", draft.id, err);
   }
   revalidatePath(`/drafts/${id}`);
   revalidatePath("/drafts");
