@@ -5,7 +5,7 @@ import { z } from "zod";
 import { getMember } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { networks } from "@/lib/networks";
-import { draftPosting, holdUncertain, lockDraft, publishShare } from "@/lib/publish";
+import { clearedNote, draftPosting, holdUncertain, lockDraft, publishShare } from "@/lib/publish";
 
 // Either an admin's post or the teammate's own draft.
 const scheduleSchema = z
@@ -111,6 +111,7 @@ export async function postScheduledNow(id: string): Promise<ScheduleResult> {
     text: item.text,
   });
   const { draftId } = item;
+  let cleared: number | null = null;
   if (result.ok && draftId) {
     // It went out: under the draft lock, drop the draft's other waiting rows so it can't go out
     // again. Failing here must not report the post as failed; the cron's sweep finds the share.
@@ -126,7 +127,7 @@ export async function postScheduledNow(id: string): Promise<ScheduleResult> {
   } else if (!result.ok && result.unknownOutcome) {
     // It may have gone out: this stays the draft's one failed row, and nothing else of it auto-posts.
     try {
-      await holdUncertain(id, item.draftId, result.error);
+      cleared = await holdUncertain(id, item.draftId, result.error);
     } catch (err) {
       // The row stays "posting"; the cron's sweep fails it and clears the draft's other rows.
       console.error("Couldn't hold retried post", id, err);
@@ -139,5 +140,5 @@ export async function postScheduledNow(id: string): Promise<ScheduleResult> {
   }
   revalidatePath("/plan");
   revalidatePath("/");
-  return result.ok ? { ok: true } : { ok: false, error: result.error };
+  return result.ok ? { ok: true } : { ok: false, error: result.error + clearedNote(cleared) };
 }

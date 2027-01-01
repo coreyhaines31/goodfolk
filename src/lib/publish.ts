@@ -28,7 +28,7 @@ export async function holdUncertain(id: string, draftId: string | null, error: s
 
 // Tells the teammate how many upcoming schedules of the draft were cleared, if any.
 export const clearedNote = (cleared: number | null | undefined) =>
-  cleared ? ` We also cleared the other ${cleared === 1 ? "time" : "times"} you'd scheduled this draft, so it can't go out twice.` : "";
+  cleared ? ` We also cleared the ${cleared === 1 ? "schedule" : "schedules"} for this draft, so it can't go out twice.` : "";
 
 // Deletes a draft's waiting rows other than `keep`, under its lock. Returns how many were upcoming
 // schedules ("scheduled"), the ones worth telling the teammate about.
