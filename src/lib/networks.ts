@@ -3,9 +3,16 @@
 
 export type Network = "linkedin" | "twitter";
 
-// The network answered with an error status, so it didn't take the post. Any other error while
-// publishing (a timeout, a lost response) leaves the outcome unknown.
+// The network refused the post, so it didn't go out. Any other error while publishing (a timeout,
+// a lost response, a server error) leaves the outcome unknown.
 export class PublishRejected extends Error {}
+
+// A 4xx means the network refused the post. A 5xx or a 408 timeout can come after it took the
+// post, so those leave the outcome unknown.
+async function httpError(name: string, res: Response) {
+  const message = `${name} returned ${res.status}: ${await res.text()}`;
+  return res.status >= 400 && res.status < 500 && res.status !== 408 ? new PublishRejected(message) : new Error(message);
+}
 
 type Content = { text: string; linkUrl?: string | null; title: string };
 type Published = { id: string; url: string };
@@ -38,7 +45,7 @@ export const networks = {
         },
         body: JSON.stringify(body),
       });
-      if (!res.ok) throw new PublishRejected(`LinkedIn returned ${res.status}: ${await res.text()}`);
+      if (!res.ok) throw await httpError("LinkedIn", res);
       const id = res.headers.get("x-restli-id") ?? "";
       return { id, url: `https://www.linkedin.com/feed/update/${id}/` };
     },
@@ -56,7 +63,7 @@ export const networks = {
         headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
         body: JSON.stringify({ text: linkUrl ? `${text} ${linkUrl}` : text }),
       });
-      if (!res.ok) throw new PublishRejected(`X returned ${res.status}: ${await res.text()}`);
+      if (!res.ok) throw await httpError("X", res);
       const { data } = (await res.json()) as { data: { id: string } };
       return { id: data.id, url: `https://x.com/i/status/${data.id}` };
     },

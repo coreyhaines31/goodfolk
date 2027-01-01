@@ -6,7 +6,7 @@ import { z } from "zod";
 import { getMember } from "@/lib/auth";
 import { db } from "@/lib/db";
 import type { Network } from "@/lib/networks";
-import { draftPosting, lockDraft, publishShare } from "@/lib/publish";
+import { draftPosting, holdUncertain, lockDraft, publishShare } from "@/lib/publish";
 
 const draftSchema = z.object({
   network: z.enum(["linkedin", "twitter"]),
@@ -51,33 +51,21 @@ export async function postDraft(id: string, input: z.input<typeof draftSchema>):
   // Nothing went out: drop the claim, and anything scheduled goes out as planned. If this fails,
   // the cron's sweep fails the claim and holds the draft's schedules for the teammate to check.
   const dropClaim = () => db.scheduledShare.delete({ where: { id: claim.id } }).catch((err) => console.error("Couldn't clear the posting claim for draft", draft.id, err));
-  // It may have gone out: leave the claim as the draft's one failed row (it holds the text and
-  // network tried) for the teammate to check, and drop the draft's other waiting rows, so nothing
-  // posts it again on its own and a retry can post it at most once. Same rule as the cron's sweep,
-  // which also does this later if it fails here.
-  const holdUnknown = () =>
-    db
-      .$transaction(async (tx) => {
-        await lockDraft(tx, draft.id);
-        const { count } = await tx.scheduledShare.updateMany({
-          where: { id: claim.id, status: "posting" },
-          data: { status: "failed", error: "goodfolk lost track of this post. Check your profile before posting it again." },
-        });
-        if (count > 0) {
-          await tx.scheduledShare.deleteMany({ where: { draftId: draft.id, id: { not: claim.id }, status: { in: ["scheduled", "failed"] } } });
-        }
-      })
-      .catch((err) => console.error("Couldn't hold scheduled posts for draft", draft.id, err));
+  // It may have gone out: keep the claim as the draft's one failed row (it holds the text and
+  // network tried). If this fails, the cron's sweep does the same later.
+  const holdUnknown = (error: string) => holdUncertain(claim.id, draft.id, error).catch((err) => console.error("Couldn't hold scheduled posts for draft", draft.id, err));
   let result;
   try {
     result = await publishShare({ organizationId, userId: user.id, post: null, draftId: draft.id, network: network as Network, text });
   } catch (err) {
-    await holdUnknown();
+    await holdUnknown("goodfolk lost track of this post. Check your profile before posting it again.");
+    revalidatePath(`/drafts/${id}`);
+    revalidatePath("/drafts");
     revalidatePath("/plan");
     throw err;
   }
   if (!result.ok) {
-    await (result.unknownOutcome ? holdUnknown() : dropClaim());
+    await (result.unknownOutcome ? holdUnknown(result.error) : dropClaim());
     revalidatePath(`/drafts/${id}`);
     revalidatePath("/plan");
     return result;

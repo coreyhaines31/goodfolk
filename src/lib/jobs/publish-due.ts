@@ -2,7 +2,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { networks, type Network } from "@/lib/networks";
-import { draftPosting, lockDraft, publishShare } from "@/lib/publish";
+import { draftPosting, holdUncertain, lockDraft, publishShare, type PublishResult } from "@/lib/publish";
 
 // Publishes every scheduled share whose time has come. Run it every minute. Each row is claimed
 // with a conditional update first, so two overlapping runs never post the same thing twice.
@@ -82,12 +82,12 @@ export async function publishDueShares(now = new Date()) {
 
     // Never post for someone who has left the workspace, a post an admin pulled, or a deleted draft.
     const member = await db.member.findUnique({ where: { organizationId_userId: { organizationId: item.organizationId, userId: item.userId } } });
-    const result = !member
-      ? { ok: false as const, error: "You're no longer on this team." }
+    const result: PublishResult = !member
+      ? { ok: false, error: "You're no longer on this team." }
       : item.post?.archivedAt
-        ? { ok: false as const, error: "An admin archived this post before it went out." }
+        ? { ok: false, error: "An admin archived this post before it went out." }
         : !item.post && !item.draftId
-          ? { ok: false as const, error: "You deleted the draft this post came from." }
+          ? { ok: false, error: "You deleted the draft this post came from." }
           : await publishShare({
               organizationId: item.organizationId,
               userId: item.userId,
@@ -103,6 +103,12 @@ export async function publishDueShares(now = new Date()) {
       continue;
     }
     failed++;
+    // It may have gone out: fail it without claiming it didn't (no "didn't go out" email), and make
+    // it the draft's one failed row so nothing else of the draft posts on its own.
+    if (result.unknownOutcome) {
+      await holdUncertain(item.id, item.draftId, result.error);
+      continue;
+    }
     await db.scheduledShare.update({ where: { id: item.id }, data: { status: "failed", error: result.error } });
     if (member) await notifyFailure(item.user, networks[item.network as Network].label, item.post?.title ?? item.draft?.title ?? "your own post", result.error);
   }

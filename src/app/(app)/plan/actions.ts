@@ -5,7 +5,7 @@ import { z } from "zod";
 import { getMember } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { networks } from "@/lib/networks";
-import { draftPosting, lockDraft, publishShare } from "@/lib/publish";
+import { draftPosting, holdUncertain, lockDraft, publishShare } from "@/lib/publish";
 
 // Either an admin's post or the teammate's own draft.
 const scheduleSchema = z
@@ -123,6 +123,9 @@ export async function postScheduledNow(id: string): Promise<ScheduleResult> {
     } catch (err) {
       console.error("Couldn't mark retried draft post as posted", id, err);
     }
+  } else if (!result.ok && result.unknownOutcome) {
+    // It may have gone out: this stays the draft's one failed row, and nothing else of it auto-posts.
+    await holdUncertain(id, item.draftId, result.error);
   } else {
     await db.scheduledShare.update({
       where: { id },
