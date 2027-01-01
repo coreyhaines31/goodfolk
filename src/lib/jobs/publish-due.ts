@@ -6,48 +6,45 @@ import { draftPosting, lockDraft, publishShare } from "@/lib/publish";
 
 // Publishes every scheduled share whose time has come. Run it every minute. Each row is claimed
 // with a conditional update first, so two overlapping runs never post the same thing twice.
+const dueInclude = { post: true, draft: { select: { title: true } }, user: { select: { email: true, name: true } } } as const;
+
 export async function publishDueShares(now = new Date()) {
   // A row stuck in "posting" means a run or a "Post now" died mid-post. Unless its share was
   // recorded, we can't tell whether the network got it, so we fail it rather than risk a double post.
   const stale = { lt: new Date(now.getTime() - 15 * 60_000) };
   const lost = "goodfolk lost track of this post. Check your profile before posting it again.";
-  await db.scheduledShare.updateMany({ where: { status: "posting", updatedAt: stale, draftId: null }, data: { status: "failed", error: lost } });
   const stuck = await db.scheduledShare.findMany({
-    where: { status: "posting", updatedAt: stale, draftId: { not: null } },
-    select: { id: true, draftId: true, userId: true, network: true, createdAt: true, updatedAt: true, scheduledFor: true },
+    where: { status: "posting", updatedAt: stale },
+    select: { id: true, draftId: true, postId: true, userId: true, network: true, updatedAt: true },
   });
   for (const row of stuck) {
-    const draftId = row.draftId!;
     await db.$transaction(async (tx) => {
-      await lockDraft(tx, draftId);
-      if (!(await tx.scheduledShare.count({ where: { id: row.id, status: "posting", updatedAt: stale } }))) return;
-      const others = { draftId, id: { not: row.id }, status: { in: ["scheduled", "failed"] } };
-      // A share recorded since it started posting (a minute early, for clock skew) means it went
-      // out: mark it posted and drop the draft's other waiting rows, like "Post now" does.
-      const share = await tx.share.findFirst({
-        where: { draftId, userId: row.userId, network: row.network, method: "api", createdAt: { gte: new Date(row.updatedAt.getTime() - 60_000) } },
-        orderBy: { createdAt: "asc" },
+      if (row.draftId) await lockDraft(tx, row.draftId);
+      // A share of the same post or draft recorded since it started posting (a minute early, for
+      // clock skew), and not already credited to another scheduled row, means it went out.
+      const candidates = await tx.share.findMany({
+        where: {
+          ...(row.draftId ? { draftId: row.draftId } : { postId: row.postId }),
+          userId: row.userId,
+          network: row.network,
+          method: "api",
+          createdAt: { gte: new Date(row.updatedAt.getTime() - 60_000) },
+        },
+        orderBy: { createdAt: "desc" },
         select: { id: true },
       });
-      if (share) {
-        await tx.scheduledShare.update({ where: { id: row.id }, data: { status: "posted", shareId: share.id, error: null } });
-        await tx.scheduledShare.deleteMany({ where: others });
-        return;
-      }
-      // Unknown outcome: leave exactly one failed row for the teammate to check, so a retry can
-      // post it at most once. A "Post now" claim is created already posting, so its scheduledFor
-      // is its creation time; a scheduled row is always at least a minute ahead of it.
-      const rest = await tx.scheduledShare.findMany({ where: others, orderBy: { createdAt: "asc" }, select: { id: true } });
-      const isClaim = row.scheduledFor.getTime() - row.createdAt.getTime() < 60_000;
-      if (isClaim && rest.length > 0) {
-        // Keep the draft's original schedule instead of the claim.
-        const [keep, ...drop] = rest;
-        await tx.scheduledShare.delete({ where: { id: row.id } });
-        await tx.scheduledShare.update({ where: { id: keep.id }, data: { status: "failed", error: "This draft may already have gone out. Check your profile before posting it again." } });
-        await tx.scheduledShare.deleteMany({ where: { id: { in: drop.map((r) => r.id) } } });
-      } else {
-        await tx.scheduledShare.update({ where: { id: row.id }, data: { status: "failed", error: lost } });
-        await tx.scheduledShare.deleteMany({ where: others });
+      const linked = await tx.scheduledShare.findMany({ where: { shareId: { in: candidates.map((c) => c.id) } }, select: { shareId: true } });
+      const share = candidates.find((c) => !linked.some((l) => l.shareId === c.id));
+      // Only while it's still stuck: a run or retry that just finished keeps its result.
+      const { count } = await tx.scheduledShare.updateMany({
+        where: { id: row.id, status: "posting", updatedAt: stale },
+        data: share ? { status: "posted", shareId: share.id, error: null } : { status: "failed", error: lost },
+      });
+      // Either way this row is the draft's one record of the attempt: it went out, or it's the one
+      // failed row (with the text and network tried) for the teammate to check. Nothing else of
+      // the draft may go out on its own.
+      if (count > 0 && row.draftId) {
+        await tx.scheduledShare.deleteMany({ where: { draftId: row.draftId, id: { not: row.id }, status: { in: ["scheduled", "failed"] } } });
       }
     });
   }
@@ -57,19 +54,24 @@ export async function publishDueShares(now = new Date()) {
     where: { status: "scheduled", scheduledFor: { lte: now }, OR: [{ draftId: null }, { draft: { scheduled: { none: { status: "posting" } } } }] },
     orderBy: { scheduledFor: "asc" },
     take: 50,
-    include: { post: true, draft: { select: { title: true } }, user: { select: { email: true, name: true } } },
+    select: { id: true },
   });
 
   let posted = 0;
   let failed = 0;
-  for (const item of due) {
-    // A draft's row waits (stays "scheduled") while something else of that draft is going out.
+  for (const { id } of due) {
+    // Claim it only if it's still due and waiting, and, for a draft, nothing else of that draft is
+    // going out (the row then stays "scheduled").
     const claimed = await db.$transaction(async (tx) => {
-      if (item.draftId && (await lockDraft(tx, item.draftId)) && (await draftPosting(tx, item.draftId))) return false;
-      const { count } = await tx.scheduledShare.updateMany({ where: { id: item.id, status: "scheduled" }, data: { status: "posting" } });
+      const row = await tx.scheduledShare.findFirst({ where: { id, status: "scheduled", scheduledFor: { lte: now } }, select: { draftId: true } });
+      if (!row) return false;
+      if (row.draftId && (await lockDraft(tx, row.draftId)) && (await draftPosting(tx, row.draftId))) return false;
+      const { count } = await tx.scheduledShare.updateMany({ where: { id, status: "scheduled", scheduledFor: { lte: now } }, data: { status: "posting" } });
       return count > 0;
     });
     if (!claimed) continue;
+    // It may have been edited since the due query; post what it holds now. Claimed, it can't change.
+    const item = await db.scheduledShare.findUniqueOrThrow({ where: { id }, include: dueInclude });
 
     // Never post for someone who has left the workspace, a post an admin pulled, or a deleted draft.
     const member = await db.member.findUnique({ where: { organizationId_userId: { organizationId: item.organizationId, userId: item.userId } } });
