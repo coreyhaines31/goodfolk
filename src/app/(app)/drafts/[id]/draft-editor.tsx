@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { timeAgo } from "@/lib/format";
-import { networks, type Network } from "@/lib/networks";
+import { isUnconfirmed, networks, type Network } from "@/lib/networks";
 import { cn } from "@/lib/utils";
 import { cancelScheduled, scheduleShare } from "../../plan/actions";
 import { deleteDraft, postDraft, recordDraftComposerShare, saveDraft } from "../actions";
@@ -100,8 +100,17 @@ export function DraftEditor({ draft, scheduled, shares, connected }: { draft: Dr
         {scheduled?.status === "failed" && (
           <Alert className="border-stop/40">
             <AlertTriangle className="text-destructive" />
-            <AlertTitle>This post didn&apos;t go out</AlertTitle>
-            <AlertDescription>{scheduled.error} Your text is saved; post it now or pick a new time.</AlertDescription>
+            {isUnconfirmed(scheduled.error) ? (
+              <>
+                <AlertTitle>We couldn&apos;t confirm this post went out</AlertTitle>
+                <AlertDescription>{scheduled.error} Only post it again or pick a new time if it isn&apos;t there.</AlertDescription>
+              </>
+            ) : (
+              <>
+                <AlertTitle>This post didn&apos;t go out</AlertTitle>
+                <AlertDescription>{scheduled.error} Your text is saved; post it now or pick a new time.</AlertDescription>
+              </>
+            )}
           </Alert>
         )}
         <Card>
@@ -256,7 +265,16 @@ function DeleteDraft({ id }: { id: string }) {
         </DialogHeader>
         <DialogFooter>
           <DialogClose render={<Button variant="outline" />}>Keep it</DialogClose>
-          <Button variant="destructive" disabled={pending} onClick={() => start(() => deleteDraft(id))}>
+          <Button
+            variant="destructive"
+            disabled={pending}
+            onClick={() =>
+              start(async () => {
+                const result = await deleteDraft(id);
+                if (result) toast.error(result.error);
+              })
+            }
+          >
             {pending ? <Loader2 className="animate-spin" /> : <Trash2 />}
             Delete draft
           </Button>

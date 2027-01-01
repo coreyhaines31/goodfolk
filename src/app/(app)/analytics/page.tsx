@@ -79,7 +79,7 @@ export default async function AnalyticsPage() {
                   {recent.map((s) => (
                     <TableRow key={s.id} className={breakoutRow(s.score)}>
                       <TableCell>
-                        <PostTitle share={s} />
+                        <PostTitle share={s} viewerId={user.id} />
                       </TableCell>
                       <TableCell className="text-right tabular-nums">{n(s.impressions)}</TableCell>
                       <TableCell className="text-right tabular-nums">{n(s.likes)}</TableCell>
@@ -102,7 +102,7 @@ export default async function AnalyticsPage() {
             <CardDescription>Posts that did {BREAKOUT_AT}x your usual or more, over the last {BREAKOUT_DAYS / 7} weeks.</CardDescription>
           </CardHeader>
           <CardContent>
-            <BreakoutTimeline shares={mine.shares} from={breakoutsFrom} weeks={BREAKOUT_DAYS / 7} />
+            <BreakoutTimeline shares={mine.shares} from={breakoutsFrom} weeks={BREAKOUT_DAYS / 7} viewerId={user.id} />
           </CardContent>
         </Card>
 
@@ -127,7 +127,7 @@ export default async function AnalyticsPage() {
               <CardDescription>The team&apos;s biggest posts against each author&apos;s own usual. Only admins see this.</CardDescription>
             </CardHeader>
             <CardContent>
-              <TopBreakouts shares={team.top} />
+              <TopBreakouts shares={team.top} viewerId={user.id} />
             </CardContent>
           </Card>
         )}

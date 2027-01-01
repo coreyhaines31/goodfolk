@@ -15,7 +15,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/c
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { networks, type Network } from "@/lib/networks";
+import { isUnconfirmed, networks, type Network } from "@/lib/networks";
 import { cn } from "@/lib/utils";
 import { cancelScheduled, postScheduledNow, scheduleShare } from "./actions";
 
@@ -204,11 +204,21 @@ function ScheduledItem({ item, onEdit }: { item: Scheduled; onEdit: () => void }
 function FailedItem({ item, onEdit }: { item: Scheduled; onEdit: () => void }) {
   const [pending, start] = useTransition();
   const { label } = networks[item.network];
+  // It may have gone out, so posting again is offered, but not as the obvious next step.
+  const unsure = isUnconfirmed(item.error);
   return (
     <Alert className="border-stop/40">
       <AlertTriangle className="text-destructive" />
       <AlertTitle>
-        Your {label} post for &ldquo;{item.title}&rdquo; didn&apos;t go out
+        {unsure ? (
+          <>
+            We couldn&apos;t confirm your {label} post for &ldquo;{item.title}&rdquo; went out
+          </>
+        ) : (
+          <>
+            Your {label} post for &ldquo;{item.title}&rdquo; didn&apos;t go out
+          </>
+        )}
       </AlertTitle>
       <AlertDescription>
         <p>{item.error}</p>
@@ -216,7 +226,7 @@ function FailedItem({ item, onEdit }: { item: Scheduled; onEdit: () => void }) {
         <div className="mt-3 flex flex-wrap gap-2">
           <Button
             size="sm"
-            variant="go"
+            variant={unsure ? "outline" : "go"}
             disabled={pending}
             onClick={() =>
               start(async () => {
@@ -227,7 +237,7 @@ function FailedItem({ item, onEdit }: { item: Scheduled; onEdit: () => void }) {
             }
           >
             {pending ? <Loader2 className="animate-spin" /> : <Send />}
-            Post it now
+            {unsure ? "Not on my profile, post it" : "Post it now"}
           </Button>
           <Button size="sm" variant="outline" disabled={pending} onClick={onEdit}>
             Edit and reschedule

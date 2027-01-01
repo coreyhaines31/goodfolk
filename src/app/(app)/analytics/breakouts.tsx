@@ -30,8 +30,9 @@ export function BreakoutCell({ score, whose = "your" }: { score: PostScore; whos
   );
 }
 
-export function PostTitle({ share, own = "Your own post" }: { share: ScoredShare; own?: string }) {
-  const title = share.post?.title ?? share.draft?.title ?? own;
+// Drafts are private: only the person who wrote one sees its title, never an admin.
+export function PostTitle({ share, viewerId, own = "Your own post" }: { share: ScoredShare; viewerId: string; own?: string }) {
+  const title = share.post?.title ?? (share.userId === viewerId ? share.draft?.title : null) ?? own;
   return (
     <div className="flex min-w-0 items-center gap-2">
       <NetworkIcon network={share.network as Network} className="size-3.5 shrink-0" />
@@ -51,7 +52,7 @@ const weekLabel = (d: Date) => d.toLocaleDateString("en", { month: "short", day:
 
 // One column per week: all measured posts in light ink, breakouts in overprint, then the
 // person's best breakouts.
-export function BreakoutTimeline({ shares, from, weeks }: { shares: ScoredShare[]; from: Date; weeks: number }) {
+export function BreakoutTimeline({ shares, from, weeks, viewerId }: { shares: ScoredShare[]; from: Date; weeks: number; viewerId: string }) {
   const scored = shares.filter((s) => s.score.kind === "scored");
   const breakouts = scored.filter((s) => s.score.kind === "scored" && s.score.isBreakout);
   if (scored.length === 0) {
@@ -107,7 +108,7 @@ export function BreakoutTimeline({ shares, from, weeks }: { shares: ScoredShare[
         <ul className="flex flex-col divide-y">
           {best.map((s) => (
             <li key={s.id} className="flex items-center justify-between gap-4 py-2 first:pt-0 last:pb-0">
-              <PostTitle share={s} />
+              <PostTitle share={s} viewerId={viewerId} />
               <BreakoutCell score={s.score} />
             </li>
           ))}
@@ -161,14 +162,14 @@ export function TeamBreakouts({ standings }: { standings: BreakoutStanding<Perso
   );
 }
 
-export function TopBreakouts({ shares }: { shares: ScoredShare[] }) {
+export function TopBreakouts({ shares, viewerId }: { shares: ScoredShare[]; viewerId: string }) {
   if (shares.length === 0) return <p className="text-sm text-muted-foreground">No breakouts yet. A post counts once it does {BREAKOUT_AT}x its author&apos;s usual.</p>;
   return (
     <ul className="flex flex-col divide-y">
       {shares.map((s) => (
         <li key={s.id} className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
           <div className="flex min-w-0 flex-col gap-1">
-            <PostTitle share={s} own="Their own post" />
+            <PostTitle share={s} viewerId={viewerId} own={s.userId === viewerId ? "Your own post" : "Their own post"} />
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <Avatar size="sm" className="size-5">
                 {s.user.image && <AvatarImage src={s.user.image} alt={s.user.name} />}
