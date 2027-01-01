@@ -34,6 +34,7 @@ model User {
   pillars           ContentPillar[]
   ideas             PostIdea[]
   drafts            Draft[]
+  libraryItems      LibraryItem[]
 
   @@map("user")
 }
@@ -110,6 +111,7 @@ model Organization {
   pillars           ContentPillar[]
   ideas             PostIdea[]
   drafts            Draft[]
+  libraryItems      LibraryItem[]
 
   @@map("organization")
 }
@@ -168,16 +170,16 @@ model Post {
 }
 
 model Share {
-  id             String       @id @default(cuid())
+  id             String        @id @default(cuid())
   organizationId String
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   // A share of an admin's post, or of a teammate's own draft (from Discover or Ideas). One is set.
   postId         String?
-  post           Post?        @relation(fields: [postId], references: [id], onDelete: Cascade)
+  post           Post?         @relation(fields: [postId], references: [id], onDelete: Cascade)
   draftId        String?
-  draft          Draft?       @relation(fields: [draftId], references: [id], onDelete: SetNull)
+  draft          Draft?        @relation(fields: [draftId], references: [id], onDelete: SetNull)
   userId         String
-  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   network        String // "linkedin" | "twitter", matching Better Auth's providerId
   // "api" when goodfolk posted it; "composer" when we opened the network's own post box,
   // which counts the click whether or not they pressed Post.
@@ -194,7 +196,8 @@ model Share {
   comments       Int?
   reposts        Int?
   metricsAt      DateTime?
-  createdAt      DateTime     @default(now())
+  createdAt      DateTime      @default(now())
+  libraryItems   LibraryItem[]
 
   @@index([postId])
   @@index([organizationId, createdAt])
@@ -328,6 +331,7 @@ model DiscoverPost {
   fetchedAt      DateTime           @default(now())
   reactions      DiscoverReaction[]
   drafts         Draft[]
+  libraryItems   LibraryItem[]
 
   @@unique([organizationId, source, externalId])
   @@index([organizationId, source, postedAt])
@@ -424,4 +428,37 @@ model Draft {
   shares         Share[]
 
   @@index([organizationId, userId, updatedAt])
+}
+
+// ---------- Library ----------
+
+// One entry in a workspace's library: a saved post (from Discover, or one of the person's own
+// shares), or a company talking point or launch note that admins manage. visibility decides who
+// sees it, and the library chat only reads what the asking person sees:
+// "team" (everyone in the workspace), "admins" (a company item hidden from the team), or
+// "private" (only its owner; admins can't see it either).
+model LibraryItem {
+  id             String        @id @default(cuid())
+  organizationId String
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  kind           String // "saved_post" | "talking_point" | "launch_note"
+  title          String
+  body           String
+  url            String?
+  tags           String[]      @default([])
+  visibility     String // "team" | "admins" | "private"
+  createdById    String
+  createdBy      User          @relation(fields: [createdById], references: [id])
+  // A saved post keeps a copy of its text and author, so Discover refreshes don't change it.
+  authorName     String?
+  network        String?
+  discoverPostId String?
+  discoverPost   DiscoverPost? @relation(fields: [discoverPostId], references: [id], onDelete: SetNull)
+  shareId        String?
+  share          Share?        @relation(fields: [shareId], references: [id], onDelete: SetNull)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([organizationId, visibility, updatedAt])
+  @@index([organizationId, createdById])
 }
