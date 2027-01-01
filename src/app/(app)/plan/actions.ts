@@ -5,7 +5,7 @@ import { z } from "zod";
 import { getMember } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { networks } from "@/lib/networks";
-import { publishShare } from "@/lib/publish";
+import { draftPosting, lockDraft, publishShare } from "@/lib/publish";
 
 // Either an admin's post or the teammate's own draft.
 const scheduleSchema = z
@@ -54,8 +54,8 @@ export async function scheduleShare(input: z.input<typeof scheduleSchema>): Prom
   // while it's going out, so a new schedule can't slip in beside an immediate post.
   const error = await db.$transaction(async (tx) => {
     if (draftId) {
-      await tx.$queryRaw`SELECT id FROM "Draft" WHERE id = ${draftId} FOR UPDATE`;
-      if ((await tx.scheduledShare.count({ where: { draftId, status: "posting" } })) > 0) return "This draft is going out right now. Try again in a moment.";
+      if (!(await lockDraft(tx, draftId))) return "That draft is no longer available.";
+      if (await draftPosting(tx, draftId)) return "This draft is going out right now. Try again in a moment.";
       // A draft has at most one post waiting to go out; scheduling again moves it.
       id ??= (await tx.scheduledShare.findFirst({ where: { draftId, userId: user.id, status: { in: ["scheduled", "failed"] } }, select: { id: true } }))?.id;
     }
@@ -68,14 +68,12 @@ export async function scheduleShare(input: z.input<typeof scheduleSchema>): Prom
     } else {
       await tx.scheduledShare.create({ data: { organizationId, userId: user.id, postId, draftId, network, text, scheduledFor, status: "scheduled" } });
     }
+    // The draft keeps the words that will go out.
+    if (draftId) await tx.draft.update({ where: { id: draftId }, data: { network, text } });
     return null;
   });
   if (error) return { ok: false, error };
-  // The draft keeps the words that will go out.
-  if (draftId) {
-    await db.draft.update({ where: { id: draftId }, data: { network, text } });
-    revalidatePath("/drafts");
-  }
+  if (draftId) revalidatePath("/drafts");
   revalidatePath("/plan");
   return { ok: true };
 }
@@ -89,11 +87,15 @@ export async function cancelScheduled(id: string) {
 // Posts a failed scheduled share right away, with the text it kept.
 export async function postScheduledNow(id: string): Promise<ScheduleResult> {
   const { user, organizationId } = await getMember();
-  const { count } = await db.scheduledShare.updateMany({
-    where: { id, organizationId, userId: user.id, status: "failed" },
-    data: { status: "posting" },
+  // A draft's row waits while something else of that draft is going out, under the draft lock.
+  const claim = await db.$transaction(async (tx) => {
+    const row = await tx.scheduledShare.findFirst({ where: { id, organizationId, userId: user.id, status: "failed" }, select: { draftId: true } });
+    if (row?.draftId && (await lockDraft(tx, row.draftId)) && (await draftPosting(tx, row.draftId))) return "busy";
+    const { count } = await tx.scheduledShare.updateMany({ where: { id, organizationId, userId: user.id, status: "failed" }, data: { status: "posting" } });
+    return count > 0 ? "claimed" : "missing";
   });
-  if (count === 0) return { ok: false, error: "That post isn't waiting to be retried." };
+  if (claim === "busy") return { ok: false, error: "This draft is going out right now. Check your profile in a moment before posting it again." };
+  if (claim === "missing") return { ok: false, error: "That post isn't waiting to be retried." };
   const item = await db.scheduledShare.findUniqueOrThrow({ where: { id }, include: { post: true } });
   const blocked = item.post?.archivedAt ? "An admin archived this post." : !item.post && !item.draftId ? "You deleted the draft this post came from." : null;
   if (blocked) {

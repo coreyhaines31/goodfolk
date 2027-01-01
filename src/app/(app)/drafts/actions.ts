@@ -6,7 +6,7 @@ import { z } from "zod";
 import { getMember } from "@/lib/auth";
 import { db } from "@/lib/db";
 import type { Network } from "@/lib/networks";
-import { publishShare } from "@/lib/publish";
+import { draftPosting, lockDraft, publishShare } from "@/lib/publish";
 
 const draftSchema = z.object({
   network: z.enum(["linkedin", "twitter"]),
@@ -35,58 +35,52 @@ export async function postDraft(id: string, input: z.input<typeof draftSchema>):
   const { user, organizationId, draft } = await ownDraft(id);
   const { network, text } = draftSchema.parse(input);
   if (!text.trim()) return { ok: false, error: "Write something to post." };
-  await db.draft.update({ where: { id: draft.id }, data: { network, text } });
 
-  // One post of a draft at a time. Under a lock on the draft row (scheduleShare takes it too), take
-  // anything of it still waiting out of the cron's reach, so it can't go out again, and claim the
-  // draft with a "posting" row, the same mark the cron uses. The lock is released before the network
-  // call; the claim keeps a second "Post now" or a new schedule out until we're done.
-  const claimed = await db.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "Draft" WHERE id = ${draft.id} FOR UPDATE`;
-    const pending = await tx.scheduledShare.findMany({ where: { organizationId, userId: user.id, draftId: draft.id, status: { in: ["scheduled", "failed"] } } });
-    const held: typeof pending = [];
-    for (const row of pending) {
-      // The cron claims rows without the lock, so take each one only while it's still waiting.
-      const { count } = await tx.scheduledShare.deleteMany({ where: { id: row.id, status: row.status } });
-      if (count > 0) held.push(row);
-    }
-    // Nothing of it is claimable now, so if nothing is posting it at this point, nothing will start.
-    if ((await tx.scheduledShare.count({ where: { draftId: draft.id, status: "posting" } })) > 0) return null;
-    const claim = await tx.scheduledShare.create({
-      data: { organizationId, userId: user.id, draftId: draft.id, network, text, scheduledFor: new Date(), status: "posting" },
-    });
-    return { claim, held };
+  // One post of a draft at a time: under the draft lock, refuse if it's already going out, else
+  // claim it with a "posting" row, the same mark the cron uses. Its waiting rows stay as they are;
+  // the cron and retries skip them while the claim exists. The lock is released before posting.
+  const claim = await db.$transaction(async (tx) => {
+    if (!(await lockDraft(tx, draft.id))) return "gone";
+    await tx.draft.update({ where: { id: draft.id }, data: { network, text } });
+    if (await draftPosting(tx, draft.id)) return "posting";
+    return tx.scheduledShare.create({ data: { organizationId, userId: user.id, draftId: draft.id, network, text, scheduledFor: new Date(), status: "posting" } });
   });
-  if (!claimed) return { ok: false, error: "This draft is going out right now. Check your profile in a moment before posting it again." };
-  const { claim, held } = claimed;
+  if (claim === "gone") return { ok: false, error: "That draft is no longer available." };
+  if (claim === "posting") return { ok: false, error: "This draft is going out right now. Check your profile in a moment before posting it again." };
 
-  // Nothing went out: drop the claim and put back what was waiting.
-  const release = async () => {
-    try {
-      await db.$transaction([db.scheduledShare.delete({ where: { id: claim.id } }), db.scheduledShare.createMany({ data: held })]);
-    } catch (err) {
-      console.error("Couldn't restore scheduled posts for draft", draft.id, err);
-    }
-    revalidatePath("/plan");
-  };
-
+  // Nothing went out: drop the claim, and anything scheduled goes out as planned. If this fails,
+  // the cron's sweep fails the claim and holds the draft's schedules for the teammate to check.
+  const dropClaim = () => db.scheduledShare.delete({ where: { id: claim.id } }).catch((err) => console.error("Couldn't clear the posting claim for draft", draft.id, err));
   let result;
   try {
     result = await publishShare({ organizationId, userId: user.id, post: null, draftId: draft.id, network: network as Network, text });
   } catch (err) {
-    await release();
+    await dropClaim();
     throw err;
   }
   if (!result.ok) {
-    await release();
+    await dropClaim();
+    revalidatePath(`/drafts/${id}`);
     return result;
   }
-  // It went out. Failing to drop the claim must not turn the post into an error; the cron fails a
-  // stuck "posting" row after 15 minutes.
+
+  // It went out: keep the claim as the posted record (Your week shows it, and it's never retried)
+  // and remove the draft's waiting rows so nothing goes out twice. Failing here must not turn the
+  // post into an error; if both tries fail, the sweep finds the recorded share and marks it posted.
+  const { shareId } = result;
+  const finish = () =>
+    db.$transaction(async (tx) => {
+      await lockDraft(tx, draft.id);
+      await tx.scheduledShare.update({ where: { id: claim.id }, data: { status: "posted", shareId, error: null } });
+      await tx.scheduledShare.deleteMany({ where: { organizationId, userId: user.id, draftId: draft.id, status: { in: ["scheduled", "failed"] } } });
+    });
   try {
-    await db.scheduledShare.delete({ where: { id: claim.id } });
+    await finish().catch((err) => {
+      console.error("Couldn't mark draft post as posted, retrying", draft.id, err);
+      return finish();
+    });
   } catch (err) {
-    console.error("Couldn't clear the posting claim for draft", draft.id, err);
+    console.error("Couldn't mark draft post as posted", draft.id, claim.id, err);
   }
   revalidatePath(`/drafts/${id}`);
   revalidatePath("/drafts");
@@ -105,13 +99,17 @@ export async function recordDraftComposerShare(id: string, input: z.input<typeof
 }
 
 // Deletes the draft and anything of it still waiting to go out. Posted shares stay on the record.
-// Refuses while the cron is posting it, so that post is recorded against the draft.
+// Refuses while it's going out, so that post is recorded against the draft.
 export async function deleteDraft(id: string): Promise<{ error: string } | void> {
   const { draft } = await ownDraft(id);
-  const posting = await db.scheduledShare.count({ where: { draftId: draft.id, status: "posting" } });
-  if (posting > 0) return { error: "This draft is going out right now. Try again in a moment." };
-  await db.scheduledShare.deleteMany({ where: { draftId: draft.id, status: { in: ["scheduled", "failed"] } } });
-  await db.draft.delete({ where: { id: draft.id } });
+  const error = await db.$transaction(async (tx) => {
+    if (!(await lockDraft(tx, draft.id))) return null;
+    if (await draftPosting(tx, draft.id)) return "This draft is going out right now. Try again in a moment.";
+    await tx.scheduledShare.deleteMany({ where: { draftId: draft.id, status: { in: ["scheduled", "failed"] } } });
+    await tx.draft.delete({ where: { id: draft.id } });
+    return null;
+  });
+  if (error) return { error };
   revalidatePath("/drafts");
   revalidatePath("/plan");
   redirect("/drafts");

@@ -1,7 +1,22 @@
 import "server-only";
+import type { Prisma } from "@/generated/prisma/client";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { networks, type Network } from "@/lib/networks";
+
+// Posting, scheduling, retrying and deleting a draft each lock its row first, in a short
+// transaction, so they never interleave. Lock the Draft before touching its ScheduledShare rows,
+// everywhere, so two of them can't deadlock. Returns false when the draft no longer exists.
+export async function lockDraft(tx: Prisma.TransactionClient, draftId: string) {
+  const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Draft" WHERE id = ${draftId} FOR UPDATE`;
+  return rows.length > 0;
+}
+
+// A "posting" row means the draft is going out right now (the cron, a retry, or "Post now"), so
+// nothing else of it may post or be scheduled until it's done.
+export async function draftPosting(tx: Prisma.TransactionClient, draftId: string) {
+  return (await tx.scheduledShare.count({ where: { draftId, status: "posting" } })) > 0;
+}
 
 export type PublishResult = { ok: true; url: string; shareId: string | null } | { ok: false; error: string; reconnect?: boolean };
 
