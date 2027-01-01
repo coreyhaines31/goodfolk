@@ -1,7 +1,7 @@
-// Breakout math for Discover. A post's breakout multiple is how far it beat its author's own
-// normal: its impressions (when the network shares them) or engagements, divided by the author's
-// median over their recent posts. So a small account's unusually good post ranks alongside big
-// accounts. No imports, so `node --test` runs this file directly.
+// Breakout math for Discover and for Analytics (teammates' own posts). A post's breakout multiple
+// is how far it beat its author's own normal: its impressions (when the network shares them) or
+// engagements, divided by the author's median over their recent posts. So a small account's
+// unusually good post ranks alongside big accounts. No imports, so `node --test` runs this file directly.
 
 export type Measured = { id?: string; impressions: number | null; engagements: number };
 export type Breakout = { metric: "impressions" | "engagements"; authorMedian: number; breakout: number };
@@ -41,6 +41,60 @@ export function topPercents(breakouts: number[]): number[] {
     const rank = breakouts.filter((other) => other > b).length + 1;
     return Math.max(1, Math.ceil((rank / n) * 100));
   });
+}
+
+// ---------- Teammates' own posts (Analytics) ----------
+// The same math, applied to each teammate's shares: every measured post is scored against that
+// person's own recent measured posts on the same network, so an X post is compared with their X
+// posts (on impressions) and a LinkedIn post with their LinkedIn posts (on likes, comments and
+// reposts, until LinkedIn shares impressions).
+
+// A post at this multiple or more is a breakout.
+export const BREAKOUT_AT = 2;
+// A person's "recent posts" around a post: this many measured posts on that network, nearest in
+// time (the latest ones for a new post). Taking neighbors rather than always the latest keeps an
+// older post from turning into a breakout just because the person's numbers dropped later.
+export const RECENT_POSTS = 20;
+
+// `measured` is false when goodfolk has no numbers for the post (composer shares, or not synced yet).
+export type OwnPost = { id: string; userId: string; network: string; createdAt: Date; measured: boolean; impressions: number | null; engagements: number };
+export type PostScore = { kind: "not_measured" } | { kind: "too_little_history" } | ({ kind: "scored"; isBreakout: boolean } & Breakout);
+
+export function scoreOwnPosts(posts: OwnPost[]): Map<string, PostScore> {
+  const series = new Map<string, OwnPost[]>();
+  for (const p of [...posts].filter((p) => p.measured).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
+    const key = `${p.userId}:${p.network}`;
+    series.set(key, [...(series.get(key) ?? []), p]);
+  }
+  return new Map(
+    posts.map((p): [string, PostScore] => {
+      if (!p.measured) return [p.id, { kind: "not_measured" }];
+      const all = series.get(`${p.userId}:${p.network}`)!;
+      const i = all.indexOf(p);
+      const start = Math.max(0, Math.min(i - RECENT_POSTS / 2, all.length - RECENT_POSTS));
+      const score = scoreBreakout(p, all.slice(start, start + RECENT_POSTS));
+      return [p.id, score ? { kind: "scored", isBreakout: score.breakout >= BREAKOUT_AT, ...score } : { kind: "too_little_history" }];
+    }),
+  );
+}
+
+export type BreakoutStanding<P> = P & { breakouts: number; scoredPosts: number; best: number | null; rank: number };
+
+// Ranks people by how many breakouts they had, so a small account's great posts count as much
+// as a big account's. People with the same count share a rank; the better best post lists first.
+export function rankBreakouts<P extends { userId: string; name: string }>(people: P[], posts: OwnPost[], scores: Map<string, PostScore>): BreakoutStanding<P>[] {
+  const rows = people
+    .map((person) => {
+      const mine = posts.map((p) => (p.userId === person.userId ? scores.get(p.id) : undefined)).filter((s) => s?.kind === "scored");
+      return {
+        ...person,
+        breakouts: mine.filter((s) => s.isBreakout).length,
+        scoredPosts: mine.length,
+        best: mine.length ? Math.max(...mine.map((s) => s.breakout)) : null,
+      };
+    })
+    .sort((a, b) => b.breakouts - a.breakouts || (b.best ?? 0) - (a.best ?? 0) || a.name.localeCompare(b.name));
+  return rows.map((row) => ({ ...row, rank: rows.findIndex((r) => r.breakouts === row.breakouts) + 1 }));
 }
 
 export function formatMultiple(breakout: number) {
