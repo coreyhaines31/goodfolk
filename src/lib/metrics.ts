@@ -1,6 +1,6 @@
 import "server-only";
 import { db } from "@/lib/db";
-import { rankBreakouts, scoreOwnPosts, type OwnPost } from "@/lib/discover/score";
+import { RECENT_POSTS, rankBreakouts, scoreWithHistory, type OwnPost } from "@/lib/discover/score";
 
 // One person's numbers over a period. Analytics shows them; competitions score them. A null
 // means nothing was measured (LinkedIn impressions until LinkedIn approves the app, or a
@@ -154,7 +154,20 @@ export async function loadBreakouts(organizationId: string, from: Date, userId?:
       user: { select: { name: true, image: true } },
     },
   });
-  const posts: OwnPost[] = shares.map((s) => ({
+  // Posts early in the view need older posts for their usual: the latest RECENT_POSTS measured
+  // shares before `from`, per person and network on screen (see scoreWithHistory).
+  const series = [...new Map(shares.map((s) => [`${s.userId}:${s.network}`, s])).values()];
+  const history = await Promise.all(
+    series.map((s) =>
+      db.share.findMany({
+        where: { organizationId, userId: s.userId, network: s.network, metricsAt: { not: null }, createdAt: { lt: from } },
+        orderBy: { createdAt: "desc" },
+        take: RECENT_POSTS,
+        select: { id: true, userId: true, network: true, impressions: true, likes: true, comments: true, reposts: true, metricsAt: true, createdAt: true },
+      }),
+    ),
+  );
+  const toPost = (s: (typeof history)[number][number]): OwnPost => ({
     id: s.id,
     userId: s.userId,
     network: s.network,
@@ -162,8 +175,9 @@ export async function loadBreakouts(organizationId: string, from: Date, userId?:
     measured: s.metricsAt !== null,
     impressions: s.impressions,
     engagements: (s.likes ?? 0) + (s.comments ?? 0) + (s.reposts ?? 0),
-  }));
-  const scores = scoreOwnPosts(posts);
+  });
+  const posts = shares.map(toPost);
+  const scores = scoreWithHistory(posts, history.flat().map(toPost));
   return { posts, scores, shares: shares.map((s) => ({ ...s, score: scores.get(s.id)! })) };
 }
 

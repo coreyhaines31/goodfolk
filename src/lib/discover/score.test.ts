@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatMultiple, median, rankBreakouts, scoreBreakout, scoreOwnPosts, topPercents } from "./score.ts";
+import { RECENT_POSTS, formatMultiple, median, rankBreakouts, scoreBreakout, scoreOwnPosts, scoreWithHistory, topPercents } from "./score.ts";
 
 const posts = (...engagements: number[]) => engagements.map((e, i) => ({ id: `r${i}`, impressions: null, engagements: e }));
 
@@ -138,6 +138,44 @@ test("a breakout is 2x or more, and the team ranks by number of breakouts", () =
   );
   assert.equal(board.find((r) => r.name === "Dee")?.best, null);
   assert.equal(board.find((r) => r.name === "Bo")?.best, 50);
+});
+
+test("posts early in the view are scored against history from before it", () => {
+  // Three older posts at 10 sit before the view; the view opens with a post at 30.
+  const history = [share("h1", 1, 10), share("h2", 2, 10), share("h3", 3, 10)];
+  const view = [share("first", 10, 30), share("second", 11, 10)];
+  // Without history, "first" has only one other post.
+  assert.deepEqual(scoreOwnPosts(view).get("first"), { kind: "too_little_history" });
+  const scores = scoreWithHistory(view, history);
+  assert.deepEqual(scores.get("first"), { kind: "scored", isBreakout: true, metric: "engagements", authorMedian: 10, breakout: 3 });
+  // Only posts in the view get a score.
+  assert.deepEqual([...scores.keys()], ["first", "second"]);
+});
+
+test("the latest 20 measured posts before the view give the same scores as all history", () => {
+  // Fifty older posts that climb from 1 to 50, then a view of sparse posts at 40 and 80. An
+  // unmeasured post and someone else's posts in history never count.
+  const all = Array.from({ length: 50 }, (_, i) => share(`h${i}`, i, i + 1));
+  const other = Array.from({ length: 5 }, (_, i) => share(`bo${i}`, 45 + i, 1000, { userId: "bo" }));
+  const view = [share("v1", 60, 40), share("v2", 61, 80), share("v3", 62, null), share("bo-v", 60, 2000, { userId: "bo" })];
+  const full = scoreWithHistory(view, [...all, ...other]);
+  const trimmed = scoreWithHistory(view, [...all.slice(-RECENT_POSTS), ...other]);
+  assert.deepEqual(trimmed, full);
+  // v1 reaches 18 posts back (33 to 50) plus v2 (80): median 42. Half a window of history isn't enough.
+  const v1 = full.get("v1");
+  assert.equal(v1?.kind === "scored" && v1.authorMedian, 42);
+  assert.notDeepEqual(scoreWithHistory(view, all.slice(-RECENT_POSTS / 2)), full);
+});
+
+test("history counts toward baselines but not toward the team leaderboard", () => {
+  // Ana's history has a breakout; her view doesn't.
+  const history = [share("h1", 1, 10), share("h2", 2, 10), share("h3", 3, 10), share("h-hit", 4, 100)];
+  const view = [share("v1", 10, 10), share("v2", 11, 12)];
+  const board = rankBreakouts([{ userId: "ana", name: "Ana" }], view, scoreWithHistory(view, history));
+  assert.deepEqual(
+    board.map((r) => [r.breakouts, r.scoredPosts]),
+    [[0, 2]],
+  );
 });
 
 test("multiples read like 25x and 2.4x", () => {

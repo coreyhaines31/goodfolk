@@ -78,6 +78,15 @@ export function scoreOwnPosts(posts: OwnPost[]): Map<string, PostScore> {
   );
 }
 
+// Scores `posts` (the ones on screen) with `history`, older posts from before the view, in their
+// baselines, so the earliest posts on screen get a full usual. Only `posts` get a score. The
+// latest RECENT_POSTS measured posts per person and network before the view are all the history
+// any post on screen can reach.
+export function scoreWithHistory(posts: OwnPost[], history: OwnPost[]): Map<string, PostScore> {
+  const scores = scoreOwnPosts([...history, ...posts]);
+  return new Map(posts.map((p) => [p.id, scores.get(p.id)!]));
+}
+
 export type BreakoutStanding<P> = P & { breakouts: number; scoredPosts: number; best: number | null; rank: number };
 
 // Ranks people by how many breakouts they had, so a small account's great posts count as much
