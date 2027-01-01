@@ -7,6 +7,13 @@ export type Network = "linkedin" | "twitter";
 // a lost response, a server error) leaves the outcome unknown.
 export class PublishRejected extends Error {}
 
+// What goodfolk says when it can't tell whether a post went out. The server stores these on the
+// failed row, and the UI matches them to word it as unconfirmed, not failed.
+export const lostTrack = "goodfolk lost track of this post. Check your profile before posting it again.";
+const unconfirmedStart = "We couldn't confirm whether ";
+export const unconfirmed = (label: string) => `${unconfirmedStart}${label} posted this. Check your profile before posting it again.`;
+export const isUnconfirmed = (error: string | null) => error === lostTrack || Boolean(error?.startsWith(unconfirmedStart));
+
 // A 4xx means the network refused the post. A 5xx or a 408 timeout can come after it took the
 // post, so those leave the outcome unknown.
 async function httpError(name: string, res: Response) {

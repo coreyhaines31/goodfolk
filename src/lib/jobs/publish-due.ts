@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
-import { networks, type Network } from "@/lib/networks";
+import { lostTrack, networks, type Network } from "@/lib/networks";
 import { draftPosting, holdUncertain, lockDraft, publishShare, type PublishResult } from "@/lib/publish";
 
 // Publishes every scheduled share whose time has come. Run it every minute. Each row is claimed
@@ -12,7 +12,6 @@ export async function publishDueShares(now = new Date()) {
   // A row stuck in "posting" means a run or a "Post now" died mid-post. Unless its share was
   // recorded, we can't tell whether the network got it, so we fail it rather than risk a double post.
   const stale = { lt: new Date(now.getTime() - 15 * 60_000) };
-  const lost = "goodfolk lost track of this post. Check your profile before posting it again.";
   const stuck = await db.scheduledShare.findMany({
     where: { status: "posting", updatedAt: stale },
     orderBy: { updatedAt: "asc" },
@@ -45,7 +44,7 @@ export async function publishDueShares(now = new Date()) {
       // Only while it's still the attempt we looked up: a run or retry since then keeps its result.
       const { count } = await tx.scheduledShare.updateMany({
         where: { id: row.id, status: "posting", updatedAt: row.updatedAt },
-        data: share ? { status: "posted", shareId: share.id, error: null } : { status: "failed", error: lost },
+        data: share ? { status: "posted", shareId: share.id, error: null } : { status: "failed", error: lostTrack },
       });
       // Either way this row is the draft's one record of the attempt: it went out, or it's the one
       // failed row (with the text and network tried) for the teammate to check. Nothing else of
@@ -105,24 +104,29 @@ export async function publishDueShares(now = new Date()) {
     failed++;
     // It may have gone out: fail it without claiming it didn't (no "didn't go out" email), and make
     // it the draft's one failed row so nothing else of the draft posts on its own.
+    const label = networks[item.network as Network].label;
+    const title = item.post?.title ?? item.draft?.title ?? "your own post";
     if (result.unknownOutcome) {
-      await holdUncertain(item.id, item.draftId, result.error);
+      const cleared = await holdUncertain(item.id, item.draftId, result.error);
+      await notify(
+        item.user,
+        `We couldn't confirm your ${label} post went out`,
+        `Your scheduled ${label} post for "${title}" may have gone out, but ${label} didn't confirm it.\n` +
+          `Check your profile before posting it again.` +
+          (cleared > 0 ? ` So it can't go out twice, we also cleared the other ${cleared === 1 ? "time" : "times"} you'd scheduled this draft.` : ""),
+      );
       continue;
     }
     await db.scheduledShare.update({ where: { id: item.id }, data: { status: "failed", error: result.error } });
-    if (member) await notifyFailure(item.user, networks[item.network as Network].label, item.post?.title ?? item.draft?.title ?? "your own post", result.error);
+    if (member) await notify(item.user, `Your ${label} post didn't go out`, `Your scheduled ${label} post for "${title}" didn't go out:\n${result.error}\n\nYour text is saved. Fix it, reschedule it, or post it now from your week.`);
   }
   return { due: due.length, posted, failed };
 }
 
-async function notifyFailure(user: { email: string; name: string }, label: string, title: string, error: string) {
+async function notify(user: { email: string; name: string }, subject: string, body: string) {
   const base = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
   try {
-    await sendEmail({
-      to: user.email,
-      subject: `Your ${label} post didn't go out`,
-      text: `Hi ${user.name.split(" ")[0]},\n\nYour scheduled ${label} post for "${title}" didn't go out:\n${error}\n\nYour text is saved. Fix it, reschedule it, or post it now from your week:\n${base}/plan\n`,
-    });
+    await sendEmail({ to: user.email, subject, text: `Hi ${user.name.split(" ")[0]},\n\n${body}\n\nYour week:\n${base}/plan\n` });
   } catch (err) {
     console.error(err);
   }

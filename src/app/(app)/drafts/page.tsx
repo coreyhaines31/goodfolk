@@ -9,7 +9,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { getMember } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { timeAgo } from "@/lib/format";
-import type { Network } from "@/lib/networks";
+import { isUnconfirmed, type Network } from "@/lib/networks";
 
 // The teammate's own drafts, from Discover riffs and Ideas. Private: only they see this list.
 export default async function DraftsPage() {
@@ -18,7 +18,7 @@ export default async function DraftsPage() {
     where: { organizationId, userId: user.id },
     orderBy: { updatedAt: "desc" },
     include: {
-      scheduled: { where: { status: { in: ["scheduled", "posting", "failed"] } }, select: { status: true }, take: 1 },
+      scheduled: { where: { status: { in: ["scheduled", "posting", "failed"] } }, select: { status: true, error: true }, take: 1 },
       _count: { select: { shares: true } },
     },
   });
@@ -52,6 +52,7 @@ export default async function DraftsPage() {
             <CardContent className="flex flex-col divide-y">
               {drafts.map((d) => {
                 const status = d.scheduled[0]?.status;
+                const unsure = status === "failed" && isUnconfirmed(d.scheduled[0].error);
                 return (
                   <Link key={d.id} href={`/drafts/${d.id}`} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0 hover:opacity-80">
                     <NetworkIcon network={d.network as Network} className="size-4 shrink-0" />
@@ -59,7 +60,9 @@ export default async function DraftsPage() {
                       <div className="truncate font-bold">{d.title}</div>
                       <div className="truncate text-xs text-muted-foreground">{d.text || "Empty draft"}</div>
                     </div>
-                    {status === "failed" ? (
+                    {unsure ? (
+                      <Badge variant="destructive">Check your profile</Badge>
+                    ) : status === "failed" ? (
                       <Badge variant="destructive">Didn&apos;t go out</Badge>
                     ) : status ? (
                       <Badge variant="secondary">Scheduled</Badge>

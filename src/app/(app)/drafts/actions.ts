@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getMember } from "@/lib/auth";
 import { db } from "@/lib/db";
-import type { Network } from "@/lib/networks";
+import { lostTrack, type Network } from "@/lib/networks";
 import { draftPosting, holdUncertain, lockDraft, publishShare } from "@/lib/publish";
 
 const draftSchema = z.object({
@@ -58,7 +58,7 @@ export async function postDraft(id: string, input: z.input<typeof draftSchema>):
   try {
     result = await publishShare({ organizationId, userId: user.id, post: null, draftId: draft.id, network: network as Network, text });
   } catch (err) {
-    await holdUnknown("goodfolk lost track of this post. Check your profile before posting it again.");
+    await holdUnknown(lostTrack);
     revalidatePath(`/drafts/${id}`);
     revalidatePath("/drafts");
     revalidatePath("/plan");
@@ -67,6 +67,7 @@ export async function postDraft(id: string, input: z.input<typeof draftSchema>):
   if (!result.ok) {
     await (result.unknownOutcome ? holdUnknown(result.error) : dropClaim());
     revalidatePath(`/drafts/${id}`);
+    revalidatePath("/drafts");
     revalidatePath("/plan");
     return result;
   }

@@ -125,7 +125,12 @@ export async function postScheduledNow(id: string): Promise<ScheduleResult> {
     }
   } else if (!result.ok && result.unknownOutcome) {
     // It may have gone out: this stays the draft's one failed row, and nothing else of it auto-posts.
-    await holdUncertain(id, item.draftId, result.error);
+    try {
+      await holdUncertain(id, item.draftId, result.error);
+    } catch (err) {
+      // The row stays "posting"; the cron's sweep fails it and clears the draft's other rows.
+      console.error("Couldn't hold retried post", id, err);
+    }
   } else {
     await db.scheduledShare.update({
       where: { id },

@@ -2,7 +2,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { networks, PublishRejected, type Network } from "@/lib/networks";
+import { networks, PublishRejected, unconfirmed, type Network } from "@/lib/networks";
 
 // Posting, scheduling, retrying and deleting a draft each lock its row first, in a short
 // transaction, so they never interleave. Lock the Draft before touching its ScheduledShare rows,
@@ -12,18 +12,21 @@ export async function lockDraft(tx: Prisma.TransactionClient, draftId: string) {
   return rows.length > 0;
 }
 
-// A "posting" row means the draft is going out right now (the cron, a retry, or "Post now"), so
-// nothing else of it may post or be scheduled until it's done.
 // A post that may have gone out: fail its "posting" row with `error` and, for a draft, make it the
 // draft's one failed row by deleting the draft's other waiting rows, so nothing of it posts again
-// on its own and a retry posts it at most once. The cron's sweep applies the same rule.
+// on its own and a retry posts it at most once. The cron's sweep applies the same rule. Returns how
+// many other rows it cleared.
 export async function holdUncertain(id: string, draftId: string | null, error: string) {
-  await db.$transaction(async (tx) => {
+  return db.$transaction(async (tx) => {
     if (draftId) await lockDraft(tx, draftId);
     const { count } = await tx.scheduledShare.updateMany({ where: { id, status: "posting" }, data: { status: "failed", error } });
-    if (count > 0 && draftId) await tx.scheduledShare.deleteMany({ where: { draftId, id: { not: id }, status: { in: ["scheduled", "failed"] } } });
+    if (count === 0 || !draftId) return 0;
+    return (await tx.scheduledShare.deleteMany({ where: { draftId, id: { not: id }, status: { in: ["scheduled", "failed"] } } })).count;
   });
 }
+
+// A "posting" row means the draft is going out right now (the cron, a retry, or "Post now"), so
+// nothing else of it may post or be scheduled until it's done.
 
 export async function draftPosting(tx: Prisma.TransactionClient, draftId: string) {
   return (await tx.scheduledShare.count({ where: { draftId, status: "posting" } })) > 0;
@@ -73,7 +76,7 @@ export async function publishShare({
   } catch (err) {
     console.error(err);
     if (!(err instanceof PublishRejected)) {
-      return { ok: false, error: `We couldn't confirm whether ${label} posted this. Check your profile before posting it again.`, unknownOutcome: true };
+      return { ok: false, error: unconfirmed(label), unknownOutcome: true };
     }
     return { ok: false, error: `${label} didn't accept the post. ${err.message.slice(0, 300)}` };
   }
