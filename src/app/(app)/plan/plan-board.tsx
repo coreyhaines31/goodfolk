@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import { AlertTriangle, CalendarPlus, Check, Clock, Loader2, Pencil, Send, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -19,7 +20,7 @@ import { cn } from "@/lib/utils";
 import { cancelScheduled, postScheduledNow, scheduleShare } from "./actions";
 
 type Post = { id: string; title: string; linkUrl: string | null; linkedinText: string | null; xText: string | null; shared: string[] };
-type Scheduled = { id: string; postId: string; title: string; network: Network; text: string; scheduledFor: string; status: string; error: string | null };
+type Scheduled = { id: string; postId: string | null; draftId: string | null; title: string; network: Network; text: string; scheduledFor: string; status: string; error: string | null };
 type Draft = { id?: string; post: Post; network: Network; text: string; when: string };
 
 // Days and times are the teammate's own, so the week renders only in the browser.
@@ -32,6 +33,7 @@ const timeLabel = (d: Date) => d.toLocaleTimeString([], { hour: "numeric", minut
 
 export function PlanBoard({ posts, scheduled, connected }: { posts: Post[]; scheduled: Scheduled[]; connected: Network[] }) {
   const mounted = useMounted();
+  const router = useRouter();
   const [draft, setDraft] = useState<Draft | null>(null);
 
   const days = useMemo(() => {
@@ -64,6 +66,8 @@ export function PlanBoard({ posts, scheduled, connected }: { posts: Post[]; sche
   }
 
   function openEdit(item: Scheduled) {
+    // A teammate's own draft is edited, and rescheduled, in its draft editor.
+    if (!item.postId) return item.draftId ? router.push(`/drafts/${item.draftId}`) : toast.error("The draft for this post was deleted.");
     const post = posts.find((p) => p.id === item.postId);
     if (!post) return toast.error("That post is no longer in the feed.");
     const when = item.status === "failed" ? suggestTime() : new Date(item.scheduledFor);

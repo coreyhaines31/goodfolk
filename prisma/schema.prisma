@@ -10,25 +10,30 @@ datasource db {
 // ---------- Better Auth (field set from better-auth 1.7 getAuthTables) ----------
 
 model User {
-  id            String       @id
-  name          String
-  email         String       @unique
-  emailVerified Boolean      @default(false)
-  image         String?
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
-  sessions      Session[]
-  accounts      Account[]
-  posts         Post[]
-  shares        Share[]
-  members       Member[]
-  invitations   Invitation[]
+  id                String                  @id
+  name              String
+  email             String                  @unique
+  emailVerified     Boolean                 @default(false)
+  image             String?
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+  sessions          Session[]
+  accounts          Account[]
+  posts             Post[]
+  shares            Share[]
+  members           Member[]
+  invitations       Invitation[]
   // Their public LinkedIn profile URL. LinkedIn's sign-in doesn't share it, so they paste it on
   // Connections; analytics reads LinkedIn likes, comments, and followers from it.
-  linkedinUrl   String?
-  scheduled     ScheduledShare[]
-  followers     FollowerSample[]
-  adjustments   CompetitionAdjustment[]
+  linkedinUrl       String?
+  scheduled         ScheduledShare[]
+  followers         FollowerSample[]
+  adjustments       CompetitionAdjustment[]
+  discoverReactions DiscoverReaction[]
+  profiles          EmployeeProfile[]
+  pillars           ContentPillar[]
+  ideas             PostIdea[]
+  drafts            Draft[]
 
   @@map("user")
 }
@@ -86,18 +91,25 @@ model Verification {
 // ---------- Workspaces (Better Auth organization plugin) ----------
 
 model Organization {
-  id          String       @id
-  name        String
-  slug        String       @unique
-  logo        String?
-  metadata    String?
-  createdAt   DateTime
-  members     Member[]
-  invitations Invitation[]
-  posts       Post[]
-  shares      Share[]
-  scheduled   ScheduledShare[]
-  competitions Competition[]
+  id                String             @id
+  name              String
+  slug              String             @unique
+  logo              String?
+  metadata          String?
+  createdAt         DateTime
+  members           Member[]
+  invitations       Invitation[]
+  posts             Post[]
+  shares            Share[]
+  scheduled         ScheduledShare[]
+  competitions      Competition[]
+  settings          WorkspaceSettings?
+  discoverPosts     DiscoverPost[]
+  discoverReactions DiscoverReaction[]
+  profiles          EmployeeProfile[]
+  pillars           ContentPillar[]
+  ideas             PostIdea[]
+  drafts            Draft[]
 
   @@map("organization")
 }
@@ -137,9 +149,9 @@ model Invitation {
 // ---------- goodfolk ----------
 
 model Post {
-  id             String       @id @default(cuid())
+  id             String           @id @default(cuid())
   organizationId String
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   title          String
   linkUrl        String?
   linkedinText   String?
@@ -147,8 +159,8 @@ model Post {
   notes          String?
   archivedAt     DateTime?
   createdById    String
-  createdBy      User         @relation(fields: [createdById], references: [id])
-  createdAt      DateTime     @default(now())
+  createdBy      User             @relation(fields: [createdById], references: [id])
+  createdAt      DateTime         @default(now())
   shares         Share[]
   scheduled      ScheduledShare[]
 
@@ -159,8 +171,11 @@ model Share {
   id             String       @id @default(cuid())
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  postId         String
-  post           Post         @relation(fields: [postId], references: [id], onDelete: Cascade)
+  // A share of an admin's post, or of a teammate's own draft (from Discover or Ideas). One is set.
+  postId         String?
+  post           Post?        @relation(fields: [postId], references: [id], onDelete: Cascade)
+  draftId        String?
+  draft          Draft?       @relation(fields: [draftId], references: [id], onDelete: SetNull)
   userId         String
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   network        String // "linkedin" | "twitter", matching Better Auth's providerId
@@ -192,8 +207,11 @@ model ScheduledShare {
   id             String       @id @default(cuid())
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  postId         String
-  post           Post         @relation(fields: [postId], references: [id], onDelete: Cascade)
+  // An admin's post or the teammate's own draft, like Share.
+  postId         String?
+  post           Post?        @relation(fields: [postId], references: [id], onDelete: Cascade)
+  draftId        String?
+  draft          Draft?       @relation(fields: [draftId], references: [id], onDelete: SetNull)
   userId         String
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   network        String
@@ -254,4 +272,156 @@ model CompetitionAdjustment {
   note          String?
 
   @@unique([competitionId, userId])
+}
+
+// ---------- Discover and ideas ----------
+
+// Admin settings for one workspace: the niche Discover searches, and the company messaging that
+// keeps everyone's post ideas on message. Lists hold one entry per line of the settings form.
+model WorkspaceSettings {
+  organizationId      String       @id
+  organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  nicheTopics         String[]     @default([])
+  nicheKeywords       String[]     @default([])
+  // "@handle" or x.com links for X, linkedin.com/in/... links for LinkedIn.
+  watchedAccounts     String[]     @default([])
+  // DiscoverPost.authorKey values an admin hid from the feed.
+  hiddenAuthors       String[]     @default([])
+  companyDescription  String?
+  audience            String?
+  talkingPoints       String[]     @default([])
+  avoidTopics         String[]     @default([])
+  // The last Discover refresh: which providers ran (comma-separated ids), when, and what failed.
+  discoverSources     String?
+  discoverRefreshedAt DateTime?
+  discoverError       String?
+  updatedAt           DateTime     @updatedAt
+}
+
+// A post from the workspace's niche, with its breakout score against the author's own median.
+// source is the provider that found it ("sample" marks example data, never shown as real).
+model DiscoverPost {
+  id             String             @id @default(cuid())
+  organizationId String
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  source         String
+  network        String
+  externalId     String
+  url            String
+  authorName     String
+  authorHandle   String?
+  authorUrl      String?
+  authorKey      String
+  text           String
+  topic          String?
+  postedAt       DateTime
+  likes          Int
+  comments       Int
+  reposts        Int
+  impressions    Int?
+  // "impressions" when the network shares them for this author, else "engagements" (likes,
+  // comments, reposts). authorMedian is in the same unit; breakout = score / authorMedian.
+  metric         String
+  authorMedian   Float
+  breakout       Float
+  hiddenAt       DateTime?
+  fetchedAt      DateTime           @default(now())
+  reactions      DiscoverReaction[]
+  drafts         Draft[]
+
+  @@unique([organizationId, source, externalId])
+  @@index([organizationId, source, postedAt])
+}
+
+// One person's saved or dismissed mark on a Discover post. Private to them.
+model DiscoverReaction {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  discoverPostId String
+  discoverPost   DiscoverPost @relation(fields: [discoverPostId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind           String // "saved" | "dismissed"
+  createdAt      DateTime     @default(now())
+
+  @@unique([discoverPostId, userId])
+  @@index([organizationId, userId])
+}
+
+// What a teammate does and cares about, per workspace. Feeds their pillar and idea suggestions.
+model EmployeeProfile {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           String?
+  interests      String?
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, userId])
+}
+
+// A recurring theme a teammate posts about. Admins see pillar names; ideas and drafts stay private.
+model ContentPillar {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name           String
+  description    String?
+  position       Int          @default(0)
+  createdAt      DateTime     @default(now())
+  ideas          PostIdea[]
+
+  @@index([organizationId, userId])
+}
+
+// A suggested post under a pillar. Dismissed ideas stay, so later suggestions avoid their angle.
+model PostIdea {
+  id             String        @id @default(cuid())
+  organizationId String
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pillarId       String
+  pillar         ContentPillar @relation(fields: [pillarId], references: [id], onDelete: Cascade)
+  network        String
+  angle          String
+  hook           String
+  text           String
+  generator      String // "ai" | "builtin"
+  status         String        @default("new") // "new" | "dismissed" | "drafted" | "replaced"
+  createdAt      DateTime      @default(now())
+  drafts         Draft[]
+
+  @@index([pillarId, status])
+}
+
+// A teammate's own post in progress, started from a Discover post or an idea. Private to them:
+// nothing goes out until they post it or schedule it.
+model Draft {
+  id             String           @id @default(cuid())
+  organizationId String
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title          String
+  network        String
+  text           String
+  // Where the idea came from, shown beside the editor.
+  inspiration    String?
+  sourceUrl      String?
+  discoverPostId String?
+  discoverPost   DiscoverPost?    @relation(fields: [discoverPostId], references: [id], onDelete: SetNull)
+  ideaId         String?
+  idea           PostIdea?        @relation(fields: [ideaId], references: [id], onDelete: SetNull)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  scheduled      ScheduledShare[]
+  shares         Share[]
+
+  @@index([organizationId, userId, updatedAt])
 }

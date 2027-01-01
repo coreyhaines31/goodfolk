@@ -7,13 +7,17 @@ import { db } from "@/lib/db";
 import { networks } from "@/lib/networks";
 import { publishShare } from "@/lib/publish";
 
-const scheduleSchema = z.object({
-  id: z.string().optional(),
-  postId: z.string(),
-  network: z.enum(["linkedin", "twitter"]),
-  text: z.string().trim().min(1, "Write something to post."),
-  scheduledFor: z.coerce.date(),
-});
+// Either an admin's post or the teammate's own draft.
+const scheduleSchema = z
+  .object({
+    id: z.string().optional(),
+    postId: z.string().optional(),
+    draftId: z.string().optional(),
+    network: z.enum(["linkedin", "twitter"]),
+    text: z.string().trim().min(1, "Write something to post."),
+    scheduledFor: z.coerce.date(),
+  })
+  .refine((s) => Boolean(s.postId) !== Boolean(s.draftId), { error: "Pick a post or a draft to schedule." });
 
 export type ScheduleResult = { ok: true } | { ok: false; error: string };
 
@@ -23,16 +27,26 @@ export async function scheduleShare(input: z.input<typeof scheduleSchema>): Prom
   const { user, organizationId } = await getMember();
   const parsed = scheduleSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
-  const { id, postId, network, text, scheduledFor } = parsed.data;
+  const { postId = null, draftId = null, network, text, scheduledFor } = parsed.data;
+  let { id } = parsed.data;
   const { label } = networks[network];
 
   const ms = scheduledFor.getTime() - Date.now();
   if (ms < 60_000) return { ok: false, error: "Pick a time at least a minute from now." };
   if (ms > 60 * 86_400_000) return { ok: false, error: "Schedule up to 60 days ahead." };
 
-  const post = await db.post.findFirst({ where: { id: postId, organizationId, archivedAt: null }, select: { linkUrl: true } });
-  if (!post) return { ok: false, error: "That post is no longer available." };
-  if (network === "twitter" && [...text].length + (post.linkUrl ? 24 : 0) > 280) {
+  let linkUrl: string | null = null;
+  if (postId) {
+    const post = await db.post.findFirst({ where: { id: postId, organizationId, archivedAt: null }, select: { linkUrl: true } });
+    if (!post) return { ok: false, error: "That post is no longer available." };
+    linkUrl = post.linkUrl;
+  } else {
+    const draft = await db.draft.findFirst({ where: { id: draftId!, organizationId, userId: user.id }, select: { id: true } });
+    if (!draft) return { ok: false, error: "That draft is no longer available." };
+    // A draft has at most one post waiting to go out; scheduling again moves it.
+    id ??= (await db.scheduledShare.findFirst({ where: { draftId, userId: user.id, status: { in: ["scheduled", "failed"] } }, select: { id: true } }))?.id;
+  }
+  if (network === "twitter" && [...text].length + (linkUrl ? 24 : 0) > 280) {
     return { ok: false, error: "X allows 280 characters, including the link." };
   }
   const account = await db.account.findFirst({ where: { userId: user.id, providerId: network }, select: { id: true } });
@@ -41,11 +55,16 @@ export async function scheduleShare(input: z.input<typeof scheduleSchema>): Prom
   if (id) {
     const { count } = await db.scheduledShare.updateMany({
       where: { id, organizationId, userId: user.id, status: { in: ["scheduled", "failed"] } },
-      data: { postId, network, text, scheduledFor, status: "scheduled", error: null },
+      data: { postId, draftId, network, text, scheduledFor, status: "scheduled", error: null },
     });
     if (count === 0) return { ok: false, error: "That post already went out." };
   } else {
-    await db.scheduledShare.create({ data: { organizationId, userId: user.id, postId, network, text, scheduledFor, status: "scheduled" } });
+    await db.scheduledShare.create({ data: { organizationId, userId: user.id, postId, draftId, network, text, scheduledFor, status: "scheduled" } });
+  }
+  // The draft keeps the words that will go out.
+  if (draftId) {
+    await db.draft.update({ where: { id: draftId }, data: { network, text } });
+    revalidatePath("/drafts");
   }
   revalidatePath("/plan");
   return { ok: true };
@@ -66,11 +85,19 @@ export async function postScheduledNow(id: string): Promise<ScheduleResult> {
   });
   if (count === 0) return { ok: false, error: "That post isn't waiting to be retried." };
   const item = await db.scheduledShare.findUniqueOrThrow({ where: { id }, include: { post: true } });
-  if (item.post.archivedAt) {
-    await db.scheduledShare.update({ where: { id }, data: { status: "failed", error: "An admin archived this post." } });
-    return { ok: false, error: "An admin archived this post." };
+  const blocked = item.post?.archivedAt ? "An admin archived this post." : !item.post && !item.draftId ? "You deleted the draft this post came from." : null;
+  if (blocked) {
+    await db.scheduledShare.update({ where: { id }, data: { status: "failed", error: blocked } });
+    return { ok: false, error: blocked };
   }
-  const result = await publishShare({ organizationId, userId: user.id, post: item.post, network: item.network as "linkedin" | "twitter", text: item.text });
+  const result = await publishShare({
+    organizationId,
+    userId: user.id,
+    post: item.post,
+    draftId: item.draftId,
+    network: item.network as "linkedin" | "twitter",
+    text: item.text,
+  });
   await db.scheduledShare.update({
     where: { id },
     data: result.ok ? { status: "posted", error: null, shareId: result.shareId } : { status: "failed", error: result.error },
