@@ -41,8 +41,8 @@ export async function postDraft(id: string, input: z.input<typeof draftSchema>):
   // the cron and retries skip them while the claim exists. The lock is released before posting.
   const claim = await db.$transaction(async (tx) => {
     if (!(await lockDraft(tx, draft.id))) return "gone";
-    await tx.draft.update({ where: { id: draft.id }, data: { network, text } });
     if (await draftPosting(tx, draft.id)) return "posting";
+    await tx.draft.update({ where: { id: draft.id }, data: { network, text } });
     return tx.scheduledShare.create({ data: { organizationId, userId: user.id, draftId: draft.id, network, text, scheduledFor: new Date(), status: "posting" } });
   });
   if (claim === "gone") return { ok: false, error: "That draft is no longer available." };

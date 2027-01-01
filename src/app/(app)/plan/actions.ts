@@ -110,10 +110,25 @@ export async function postScheduledNow(id: string): Promise<ScheduleResult> {
     network: item.network as "linkedin" | "twitter",
     text: item.text,
   });
-  await db.scheduledShare.update({
-    where: { id },
-    data: result.ok ? { status: "posted", error: null, shareId: result.shareId } : { status: "failed", error: result.error },
-  });
+  const { draftId } = item;
+  if (result.ok && draftId) {
+    // It went out: under the draft lock, drop the draft's other waiting rows so it can't go out
+    // again. Failing here must not report the post as failed; the cron's sweep finds the share.
+    try {
+      await db.$transaction(async (tx) => {
+        await lockDraft(tx, draftId);
+        await tx.scheduledShare.update({ where: { id }, data: { status: "posted", error: null, shareId: result.shareId } });
+        await tx.scheduledShare.deleteMany({ where: { draftId, id: { not: id }, status: { in: ["scheduled", "failed"] } } });
+      });
+    } catch (err) {
+      console.error("Couldn't mark retried draft post as posted", id, err);
+    }
+  } else {
+    await db.scheduledShare.update({
+      where: { id },
+      data: result.ok ? { status: "posted", error: null, shareId: result.shareId } : { status: "failed", error: result.error },
+    });
+  }
   revalidatePath("/plan");
   revalidatePath("/");
   return result.ok ? { ok: true } : { ok: false, error: result.error };
