@@ -14,7 +14,7 @@ pnpm db:migrate
 pnpm dev
 ```
 
-`pnpm test` runs the unit tests for breakout scoring and the built-in idea generator.
+`pnpm test` runs the unit tests for breakout scoring, the built-in idea generator, and library search and its no-AI chat.
 
 Sign in at `/login` with an email in `ADMIN_EMAILS` and create your workspace. Without `POSTSHIBA_API_KEY`, the sign-in link prints to the server log. Invite teammates from **Team**; each invite emails a sign-in link. Nobody else can sign in.
 
@@ -67,6 +67,12 @@ The feed refreshes when an admin saves the niche or clicks Refresh, and daily th
 
 All three jobs need `Authorization: Bearer $CRON_SECRET`. On Vercel, `vercel.json` schedules them (the per-minute publish job needs a Pro plan). Elsewhere, call them from any cron.
 
+## The library and its chat
+
+**Library** keeps company talking points, launch notes and posts worth keeping in one place, searchable and filterable by type and tag. Admins add, edit and remove talking points and launch notes, and choose whether each is visible to the team or hidden (admins only). Anyone can save a post they saved in Discover, or one of their own posts, to their private library or the team's. Private items are visible only to their owner, admins included.
+
+The chat on the Library page answers from the items the asking person can see, plus the company messaging under **Settings**, and links to the items it used. With `AI_GATEWAY_API_KEY` set, a model answers through the same generator as Ideas, sticks to approved messaging, and treats library text as quoted data rather than instructions. Without the key, or when the model fails, it searches the library and drafts a post from the best matches with templates, labeled **Search and templates, no AI**. Every answer says which mode wrote it. **Make it a draft** turns an answer into a private draft in **Drafts**; nothing posts on its own.
+
 ## Where things live
 
 - `src/lib/auth.ts`: Better Auth config, invite-only sign-in, and the LinkedIn and X providers with posting scopes
@@ -76,8 +82,9 @@ All three jobs need `Authorization: Bearer $CRON_SECRET`. On Vercel, `vercel.jso
 - `src/lib/jobs/`: the publish and metrics jobs behind `/api/cron/[job]`
 - `src/lib/metrics.ts`: per-person stats, scoring rules, and ranking
 - `src/lib/discover/`: Discover providers, breakout scoring, and the refresh job
-- `src/lib/ideas/`: the idea generator, AI and built-in
-- `prisma/schema.prisma`: Better Auth tables (including workspaces) plus `Post`, `Share`, and the Discover, Ideas and Draft tables
+- `src/lib/ideas/`: the idea and library-chat generator, AI and built-in
+- `src/lib/library/`: library search and ranking, and who can see, edit and remove each item
+- `prisma/schema.prisma`: Better Auth tables (including workspaces) plus `Post`, `Share`, and the Discover, Ideas, Draft and Library tables
 
 ## License
 
