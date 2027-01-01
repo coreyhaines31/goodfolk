@@ -51,16 +51,34 @@ export async function postDraft(id: string, input: z.input<typeof draftSchema>):
   // Nothing went out: drop the claim, and anything scheduled goes out as planned. If this fails,
   // the cron's sweep fails the claim and holds the draft's schedules for the teammate to check.
   const dropClaim = () => db.scheduledShare.delete({ where: { id: claim.id } }).catch((err) => console.error("Couldn't clear the posting claim for draft", draft.id, err));
+  // It may have gone out: fail the claim and hold the draft's schedules for the teammate to check,
+  // so nothing posts it again on its own. If this fails, the cron's sweep does the same later.
+  const holdUnknown = () =>
+    db
+      .$transaction(async (tx) => {
+        await lockDraft(tx, draft.id);
+        await tx.scheduledShare.updateMany({
+          where: { id: claim.id, status: "posting" },
+          data: { status: "failed", error: "goodfolk lost track of this post. Check your profile before posting it again." },
+        });
+        await tx.scheduledShare.updateMany({
+          where: { draftId: draft.id, status: "scheduled" },
+          data: { status: "failed", error: "This draft may already have gone out. Check your profile before posting it again." },
+        });
+      })
+      .catch((err) => console.error("Couldn't hold scheduled posts for draft", draft.id, err));
   let result;
   try {
     result = await publishShare({ organizationId, userId: user.id, post: null, draftId: draft.id, network: network as Network, text });
   } catch (err) {
-    await dropClaim();
+    await holdUnknown();
+    revalidatePath("/plan");
     throw err;
   }
   if (!result.ok) {
-    await dropClaim();
+    await (result.unknownOutcome ? holdUnknown() : dropClaim());
     revalidatePath(`/drafts/${id}`);
+    revalidatePath("/plan");
     return result;
   }
 

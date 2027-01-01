@@ -15,29 +15,36 @@ export async function publishDueShares(now = new Date()) {
   const lost = "goodfolk lost track of this post. Check your profile before posting it again.";
   const stuck = await db.scheduledShare.findMany({
     where: { status: "posting", updatedAt: stale },
+    orderBy: { updatedAt: "asc" },
     select: { id: true, draftId: true, postId: true, userId: true, network: true, updatedAt: true },
   });
   for (const row of stuck) {
     await db.$transaction(async (tx) => {
       if (row.draftId) await lockDraft(tx, row.draftId);
-      // A share of the same post or draft recorded since it started posting (a minute early, for
-      // clock skew), and not already credited to another scheduled row, means it went out.
-      const candidates = await tx.share.findMany({
-        where: {
-          ...(row.draftId ? { draftId: row.draftId } : { postId: row.postId }),
-          userId: row.userId,
-          network: row.network,
-          method: "api",
-          createdAt: { gte: new Date(row.updatedAt.getTime() - 60_000) },
-        },
-        orderBy: { createdAt: "desc" },
-        select: { id: true },
-      });
-      const linked = await tx.scheduledShare.findMany({ where: { shareId: { in: candidates.map((c) => c.id) } }, select: { shareId: true } });
+      // A share of the same draft recorded since it started posting (a minute early, for clock
+      // skew), and not already credited to another scheduled row, means it went out. An admin
+      // post's shares get no lookback: "Post to" shares of it are never linked to a row.
+      const target = row.draftId ? { draftId: row.draftId } : row.postId ? { postId: row.postId } : null;
+      const candidates = target
+        ? await tx.share.findMany({
+            where: {
+              ...target,
+              userId: row.userId,
+              network: row.network,
+              method: "api",
+              createdAt: { gte: new Date(row.updatedAt.getTime() - (row.draftId ? 60_000 : 0)) },
+            },
+            orderBy: { createdAt: "desc" },
+            select: { id: true },
+          })
+        : [];
+      const linked = candidates.length
+        ? await tx.scheduledShare.findMany({ where: { shareId: { in: candidates.map((c) => c.id) } }, select: { shareId: true } })
+        : [];
       const share = candidates.find((c) => !linked.some((l) => l.shareId === c.id));
-      // Only while it's still stuck: a run or retry that just finished keeps its result.
+      // Only while it's still the attempt we looked up: a run or retry since then keeps its result.
       const { count } = await tx.scheduledShare.updateMany({
-        where: { id: row.id, status: "posting", updatedAt: stale },
+        where: { id: row.id, status: "posting", updatedAt: row.updatedAt },
         data: share ? { status: "posted", shareId: share.id, error: null } : { status: "failed", error: lost },
       });
       // Either way this row is the draft's one record of the attempt: it went out, or it's the one
@@ -66,7 +73,7 @@ export async function publishDueShares(now = new Date()) {
       const row = await tx.scheduledShare.findFirst({ where: { id, status: "scheduled", scheduledFor: { lte: now } }, select: { draftId: true } });
       if (!row) return false;
       if (row.draftId && (await lockDraft(tx, row.draftId)) && (await draftPosting(tx, row.draftId))) return false;
-      const { count } = await tx.scheduledShare.updateMany({ where: { id, status: "scheduled", scheduledFor: { lte: now } }, data: { status: "posting" } });
+      const { count } = await tx.scheduledShare.updateMany({ where: { id, draftId: row.draftId, status: "scheduled", scheduledFor: { lte: now } }, data: { status: "posting" } });
       return count > 0;
     });
     if (!claimed) continue;

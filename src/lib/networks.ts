@@ -3,6 +3,10 @@
 
 export type Network = "linkedin" | "twitter";
 
+// The network answered with an error status, so it didn't take the post. Any other error while
+// publishing (a timeout, a lost response) leaves the outcome unknown.
+export class PublishRejected extends Error {}
+
 type Content = { text: string; linkUrl?: string | null; title: string };
 type Published = { id: string; url: string };
 
@@ -34,7 +38,7 @@ export const networks = {
         },
         body: JSON.stringify(body),
       });
-      if (!res.ok) throw new Error(`LinkedIn returned ${res.status}: ${await res.text()}`);
+      if (!res.ok) throw new PublishRejected(`LinkedIn returned ${res.status}: ${await res.text()}`);
       const id = res.headers.get("x-restli-id") ?? "";
       return { id, url: `https://www.linkedin.com/feed/update/${id}/` };
     },
@@ -52,7 +56,7 @@ export const networks = {
         headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
         body: JSON.stringify({ text: linkUrl ? `${text} ${linkUrl}` : text }),
       });
-      if (!res.ok) throw new Error(`X returned ${res.status}: ${await res.text()}`);
+      if (!res.ok) throw new PublishRejected(`X returned ${res.status}: ${await res.text()}`);
       const { data } = (await res.json()) as { data: { id: string } };
       return { id: data.id, url: `https://x.com/i/status/${data.id}` };
     },

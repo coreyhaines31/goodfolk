@@ -2,7 +2,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { networks, type Network } from "@/lib/networks";
+import { networks, PublishRejected, type Network } from "@/lib/networks";
 
 // Posting, scheduling, retrying and deleting a draft each lock its row first, in a short
 // transaction, so they never interleave. Lock the Draft before touching its ScheduledShare rows,
@@ -18,7 +18,8 @@ export async function draftPosting(tx: Prisma.TransactionClient, draftId: string
   return (await tx.scheduledShare.count({ where: { draftId, status: "posting" } })) > 0;
 }
 
-export type PublishResult = { ok: true; url: string; shareId: string | null } | { ok: false; error: string; reconnect?: boolean };
+// unknownOutcome: the publish request failed without the network rejecting it, so it may have posted.
+export type PublishResult = { ok: true; url: string; shareId: string | null } | { ok: false; error: string; reconnect?: boolean; unknownOutcome?: boolean };
 
 // Posts a teammate's text from their own connected account and records the share. Both "Post to"
 // and scheduled posts go through here, for an admin's post or the teammate's own draft (post null).
@@ -60,7 +61,7 @@ export async function publishShare({
     });
   } catch (err) {
     console.error(err);
-    return { ok: false, error: `${label} didn't accept the post. ${(err as Error).message.slice(0, 300)}` };
+    return { ok: false, error: `${label} didn't accept the post. ${(err as Error).message.slice(0, 300)}`, unknownOutcome: !(err instanceof PublishRejected) };
   }
 
   // The network has the post now, so from here on it's a success: reporting it as failed would
