@@ -61,10 +61,23 @@ export async function postDraft(id: string, input: z.input<typeof draftSchema>):
     return { ok: false, error: "This draft is going out right now. Check your profile in a moment before posting it again." };
   }
 
-  const result = await publishShare({ organizationId, userId: user.id, post: null, draftId: draft.id, network: network as Network, text });
+  let result;
+  try {
+    result = await publishShare({ organizationId, userId: user.id, post: null, draftId: draft.id, network: network as Network, text });
+  } catch (err) {
+    await restore();
+    throw err;
+  }
   if (!result.ok) {
     await restore();
     return result;
+  }
+  // It went out. Remove anything of it scheduled meanwhile (another tab, say), so the cron doesn't
+  // post it again. Failing here must not turn the post into an error.
+  try {
+    await db.scheduledShare.deleteMany({ where: { organizationId, userId: user.id, draftId: draft.id, status: { in: ["scheduled", "failed"] } } });
+  } catch (err) {
+    console.error("Couldn't clear scheduled posts for posted draft", draft.id, err);
   }
   revalidatePath(`/drafts/${id}`);
   revalidatePath("/drafts");
