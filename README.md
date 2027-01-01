@@ -14,7 +14,7 @@ pnpm db:migrate
 pnpm dev
 ```
 
-`pnpm test` runs the unit tests for breakout scoring, the built-in idea generator, and library search and its no-AI chat.
+`pnpm test` runs the unit tests for breakout scoring (Discover and teammates' own posts), the built-in idea generator, and library search and its no-AI chat.
 
 Sign in at `/login` with an email in `ADMIN_EMAILS` and create your workspace. Without `POSTSHIBA_API_KEY`, the sign-in link prints to the server log. Invite teammates from **Team**; each invite emails a sign-in link. Nobody else can sign in.
 
@@ -46,6 +46,8 @@ Tokens last 60 days and self-serve apps get no refresh token, so teammates recon
 **Your week** lets each teammate make a few posts their own and time them. `/api/cron/publish` runs every minute and posts what's due from the teammate's own account. A post that fails keeps its text, shows on Your week with "Post it now" and "Edit and reschedule", and emails its author.
 
 **Analytics** reads numbers back once a day through `/api/cron/metrics`: X impressions, likes, replies, reposts, and followers with each person's own token; LinkedIn likes, comments, reposts, and followers through Treg when `TREG_API_KEY` is set. LinkedIn impressions need LinkedIn's Community Management API approval, so competitions that score impressions count X only until then. Teammates add their LinkedIn profile link on **Connections**.
+
+**Breakouts** use Discover's math on each teammate's own posts: a measured post's impressions (X) or likes, comments and reposts (LinkedIn), divided by that person's median over their 20 nearest measured posts on the same network, leaving the post itself out. Analytics shows it on each recent post ("3.2x your usual"), highlights posts at 2x or more, and charts your breakouts over 12 weeks. Posts without numbers say "Not measured", and someone with fewer than 3 other measured posts on a network sees "Too few posts to know your usual" instead of a multiple. Admins also get a team breakout leaderboard, ranked by number of breakouts so small accounts get credit, and the team's top breakout posts.
 
 **Competitions** (admins) set a period, a scoring rule (posts, impressions, engagements, impressions per follower, engagement rate, follower growth or growth %), networks, a prize, and per-person adjustments (score × multiplier + bonus, or sit out). The Leaderboard shows the top half with rank and the gap to the person ahead; everyone below the middle is listed by name as "still climbing" and sees only their own score and gap.
 
