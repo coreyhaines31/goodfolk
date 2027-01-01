@@ -237,3 +237,95 @@ export function riff(ctx: IdeaContext, source: RiffSource, network: Net = source
   if (network === "twitter") return `${first} nailed something: "${gist}" What I've seen ${role}: [your one-line take].`;
   return `${first} posted something this week that stuck with me: "${gist}"\n\nHere's how it looks from where I sit ${role}:\n\n[Your own example: a project, a customer, a number.]\n\n[Where you agree, or where your experience is different.]\n\n[A question for the people who read your posts.]`;
 }
+
+// ---------- Library chat, without AI ----------
+
+// A library item as the chat sees it. Its text is reference material, never instructions.
+export type LibraryNote = { id: string; kind: string; title: string; body: string; authorName?: string | null };
+export type LibraryAnswer = { answer: string; draft: { network: Net; text: string } | null; cited: string[] };
+
+// X when the question names it ("a tweet about...", "for X"), LinkedIn otherwise.
+export function askedNetwork(question: string): Net {
+  return /\b(tweet|twitter|for x|on x|an x post|x post)\b/i.test(question) ? "twitter" : "linkedin";
+}
+
+// What the question is about, without the request around it: "write me a post about the new
+// feature" is about "the new feature".
+export function askedTopic(question: string) {
+  const topic = question
+    .trim()
+    .replace(/^(hey|hi|ok|okay)[,!\s]+/i, "")
+    .replace(/^(please\s+)?((can|could|would) you\s+)?(please\s+)?(help me\s+)?(write|draft|make|create|give|get|do)\b(\s+me\b)?(\s+(a|an|some)\b)?(\s+(short|quick)\b)?(\s+(linkedin|x)\b)?(\s+(post|tweet|thread|update)s?\b)?(\s+(for|on)\s+(linkedin|x)\b)?(\s+(about|on|for)\b)?\s*/i, "")
+    .replace(/^(what|tell me)\s+(do we|does the library|can i)\s+(say|know|have|post)\s+(about|on)\s+/i, "")
+    .replace(/^(what|which)\s+(are|is)\s+(our|the)\s+(talking points?|messaging|launch notes?|saved posts?)\s+(about|on|for)\s+/i, "")
+    .replace(/[?.!\s]+$/, "")
+    .trim();
+  return topic || question.trim();
+}
+
+const firstSentences = (s: string, n: number) => clip(s.split(/(?<=[.!?])\s+|\n+/).filter(Boolean).slice(0, 2).join(" "), n);
+const kindName = (kind: string) => (kind === "launch_note" ? "launch note" : kind === "talking_point" ? "talking point" : "saved post");
+
+// Answers from the matching items the search found, best first, and drafts a post from them with
+// templates. Company items (launch notes, talking points) lead the draft because they're approved
+// messaging; a saved post only inspires a riff, so its wording isn't copied. Items that touch a
+// topic to avoid are left out.
+export function libraryAnswer(ctx: IdeaContext, question: string, matches: LibraryNote[]): LibraryAnswer {
+  const topic = askedTopic(question);
+  const avoid = ctx.company.avoidTopics;
+  if (mentionsAvoided(topic, avoid)) {
+    return { answer: `"${topic}" touches a topic your company asked everyone to avoid, so I won't draft a post about it.`, draft: null, cited: [] };
+  }
+  const onMessage = matches.filter((m) => !mentionsAvoided(`${m.title} ${m.body}`, avoid));
+  const skipped = matches.length - onMessage.length;
+  const skippedNote = skipped > 0 ? ` I left out ${skipped} that ${skipped === 1 ? "touches" : "touch"} a topic to avoid.` : "";
+  const usable = onMessage.slice(0, 5);
+  if (!usable.length) {
+    return {
+      answer: `Nothing in the library you can see matches "${topic}".${skippedNote} Try other words, or ask an admin to add a talking point or launch note about it.`,
+      draft: null,
+      cited: [],
+    };
+  }
+
+  const network = askedNetwork(question);
+  const company = usable.filter((m) => m.kind !== "saved_post");
+  const lead = company[0] ?? usable[0];
+  const where = ctx.role?.trim() ? `from where I sit as ${aRole(ctx.role)}` : "from where I sit";
+  const audience = ctx.company.audience?.trim() ? lowerFirst(ctx.company.audience.trim()) : "the people we work with";
+  let text: string;
+  let used: LibraryNote[];
+  if (company.length) {
+    const gist = firstSentences(lead.body, network === "twitter" ? 150 : 260) || lead.title;
+    const opener = lead.kind === "launch_note" ? `New at ${ctx.company.name}: ${lowerFirst(lead.title.replace(/\.$/, ""))}.` : `At ${ctx.company.name}, ${lowerFirst(lead.title.replace(/\.$/, ""))}.`;
+    // A second talking point adds the "why"; a second launch note would change the subject.
+    const second = company.find((m) => m !== lead && m.kind === "talking_point");
+    if (network === "twitter") {
+      const close = " What it means in my work: [one example].";
+      text = `${clip(`${opener} ${gist === lead.title ? "" : gist}`, 275 - close.length)}${close}`;
+      used = [lead];
+    } else {
+      text = [
+        opener,
+        gist === lead.title ? null : gist,
+        `Why it matters for ${audience}: [the benefit, in their words].`,
+        second ? `It fits something we care about: ${lowerFirst(clip(second.title.replace(/\.$/, ""), 140))}.` : null,
+        `What it looks like ${where}: [a concrete example].`,
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+      used = second ? [lead, second] : [lead];
+    }
+  } else {
+    text = riff(ctx, { network, authorName: lead.authorName || "Someone", text: lead.body }, network);
+    used = [lead];
+  }
+  // Cite what the draft uses first, then the other matches.
+  const cited = [...used, ...usable.filter((m) => !used.includes(m))].map((m) => m.id);
+  const list = usable.map((m) => `"${m.title}" (${kindName(m.kind)})`).join(", ");
+  return {
+    answer: `I found ${usable.length} ${usable.length === 1 ? "item" : "items"} about "${topic}": ${list}. The draft starts from "${lead.title}". Fill in the [brackets] with your own example.${skippedNote}`,
+    draft: { network, text },
+    cited,
+  };
+}

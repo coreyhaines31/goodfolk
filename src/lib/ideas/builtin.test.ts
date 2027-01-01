@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { generateIdeas, riff, suggestPillars, type IdeaContext } from "./builtin.ts";
+import { askedNetwork, askedTopic, generateIdeas, libraryAnswer, riff, suggestPillars, type IdeaContext } from "./builtin.ts";
+import { searchLibrary } from "../library/search.ts";
 
 const ctx: IdeaContext = {
   name: "Ana Li",
@@ -69,4 +70,60 @@ test("ideas talk about a built-in pillar's subject, not its title", () => {
   assert.ok(ideas.some((i) => /marketing experiments/.test(i.hook + i.text)));
   const custom = generateIdeas(ctx, { name: "Podcasting", description: "" }, { count: 2, round: 0, avoidAngles: [] });
   assert.ok(custom.some((i) => /podcasting/.test(i.hook)));
+});
+
+// ---------- Library chat without AI ----------
+
+const note = (id: string, kind: string, title: string, body: string, authorName?: string) => ({ id, kind, title, body, authorName, tags: [], updatedAt: new Date(Date.UTC(2026, 11, 1)) });
+const library = [
+  note("saved", "saved_post", "Post by Sam Whitlock", "Bulk export changed how our team closes the month. Here's how.", "Sam Whitlock"),
+  note("tp", "talking_point", "Exports take seconds, not hours", "Any report, any format, in seconds."),
+  note("ln", "launch_note", "Bulk export is live", "Teams can now export every report at once. It ships to all plans today."),
+  note("layoff", "launch_note", "Bulk export after the layoffs", "Internal only."),
+];
+
+test("the question's topic drops the request around it", () => {
+  assert.equal(askedTopic("Write me a post about the new feature"), "the new feature");
+  assert.equal(askedTopic("Can you draft a tweet about bulk export?"), "bulk export");
+  assert.equal(askedTopic("What are our talking points about payroll?"), "payroll");
+  assert.equal(askedNetwork("Can you draft a tweet about bulk export?"), "twitter");
+  assert.equal(askedNetwork("Write me a post about exports"), "linkedin");
+});
+
+test("without AI, chat drafts from the best company item, cites what it used first, and skips topics to avoid", () => {
+  const matches = searchLibrary(library, "write me a post about bulk export").map((r) => r.item);
+  const out = libraryAnswer(ctx, "write me a post about bulk export", matches);
+  assert.equal(out.cited[0], "ln"); // the launch note leads, not the saved post with the same words
+  assert.ok(out.cited.includes("saved"));
+  assert.ok(!out.cited.includes("layoff"));
+  assert.ok(out.draft);
+  assert.equal(out.draft.network, "linkedin");
+  assert.match(out.draft.text, /New at Acme: bulk export is live\./);
+  assert.match(out.draft.text, /\[a concrete example\]/);
+  assert.ok(!/layoffs/i.test(out.draft.text + out.answer));
+  assert.match(out.answer, /left out 1/);
+  // Even when a saved post ranks higher, the draft leads with approved messaging.
+  assert.equal(libraryAnswer(ctx, "exports", [library[0], library[1]]).cited[0], "tp");
+  // A saved post is someone else's words: the draft never copies it.
+  assert.ok(!out.draft.text.includes("changed how our team closes the month"));
+});
+
+test("without AI, an X draft fits X and a saved post alone becomes a riff", () => {
+  const x = libraryAnswer(ctx, "tweet about bulk export", [library[2]]);
+  assert.equal(x.draft?.network, "twitter");
+  assert.ok([...x.draft!.text].length <= 280);
+  assert.match(x.draft!.text, /\[one example\]\.$/);
+  const riffed = libraryAnswer(ctx, "a post about month end", [library[0]]);
+  assert.match(riffed.draft!.text, /^Sam posted something/);
+  assert.deepEqual(riffed.cited, ["saved"]);
+});
+
+test("without AI, no matches or an avoided topic means no draft", () => {
+  const none = libraryAnswer(ctx, "write about pricing", []);
+  assert.equal(none.draft, null);
+  assert.deepEqual(none.cited, []);
+  assert.match(none.answer, /Nothing in the library you can see matches "pricing"/);
+  const avoided = libraryAnswer(ctx, "write a post about layoffs", [library[2]]);
+  assert.equal(avoided.draft, null);
+  assert.deepEqual(avoided.cited, []);
 });
