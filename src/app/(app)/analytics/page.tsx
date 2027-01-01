@@ -1,13 +1,12 @@
-import { NetworkIcon } from "@/components/network-icon";
 import { PageBody, PageHeader } from "@/components/page-header";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getMember } from "@/lib/auth";
-import { db } from "@/lib/db";
-import { initials, timeAgo } from "@/lib/format";
-import { loadStats, type PersonStats } from "@/lib/metrics";
-import type { Network } from "@/lib/networks";
+import { BREAKOUT_AT } from "@/lib/discover/score";
+import { initials } from "@/lib/format";
+import { BREAKOUT_DAYS, loadBreakouts, loadStats, loadTeamBreakouts, type PersonStats } from "@/lib/metrics";
+import { BreakoutCell, BreakoutTimeline, breakoutRow, PostTitle, TeamBreakouts, TopBreakouts } from "./breakouts";
 
 const DAYS = 30;
 const n = (v: number | null) => (v === null ? "—" : v.toLocaleString("en"));
@@ -20,15 +19,14 @@ export default async function AnalyticsPage() {
   const { user, organizationId, isAdmin } = await getMember();
   const to = new Date();
   const from = new Date(to.getTime() - DAYS * 86_400_000);
-  const [stats, recent] = await Promise.all([
+  // Breakouts look further back than the rest, so each post has enough history to compare with.
+  const breakoutsFrom = new Date(to.getTime() - BREAKOUT_DAYS * 86_400_000);
+  const [stats, mine, team] = await Promise.all([
     loadStats(organizationId, from, to),
-    db.share.findMany({
-      where: { organizationId, userId: user.id, createdAt: { gte: from } },
-      orderBy: { createdAt: "desc" },
-      take: 10,
-      select: { id: true, network: true, method: true, externalUrl: true, impressions: true, likes: true, comments: true, reposts: true, createdAt: true, post: { select: { title: true } }, draft: { select: { title: true } } },
-    }),
+    loadBreakouts(organizationId, breakoutsFrom, user.id),
+    isAdmin ? loadTeamBreakouts(organizationId, breakoutsFrom) : null,
   ]);
+  const recent = mine.shares.filter((s) => s.createdAt >= from).slice(0, 10);
   const me = stats.find((s) => s.userId === user.id)!;
   const g = growth(me);
 
@@ -58,7 +56,9 @@ export default async function AnalyticsPage() {
         <Card>
           <CardHeader>
             <CardTitle>Your recent posts</CardTitle>
-            <CardDescription>Posts shared with &ldquo;Open in&rdquo; have no numbers, because goodfolk can&apos;t see them.</CardDescription>
+            <CardDescription>
+              Each post compared with your usual on that network. {BREAKOUT_AT}x or more is a breakout. Posts shared with &ldquo;Open in&rdquo; have no numbers, because goodfolk can&apos;t see them.
+            </CardDescription>
           </CardHeader>
           <CardContent>
             {recent.length === 0 ? (
@@ -72,28 +72,22 @@ export default async function AnalyticsPage() {
                     <TableHead className="text-right">Likes</TableHead>
                     <TableHead className="text-right">Comments</TableHead>
                     <TableHead className="text-right">Reposts</TableHead>
+                    <TableHead className="text-right">Vs your usual</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {recent.map((s) => (
-                    <TableRow key={s.id}>
+                    <TableRow key={s.id} className={breakoutRow(s.score)}>
                       <TableCell>
-                        <div className="flex items-center gap-2">
-                          <NetworkIcon network={s.network as Network} className="size-3.5 shrink-0" />
-                          {s.externalUrl ? (
-                            <a href={s.externalUrl} target="_blank" rel="noopener" className="truncate font-bold hover:underline">
-                              {s.post?.title ?? s.draft?.title ?? "Your own post"}
-                            </a>
-                          ) : (
-                            <span className="truncate font-bold">{s.post?.title ?? s.draft?.title ?? "Your own post"}</span>
-                          )}
-                          <span className="shrink-0 text-xs text-muted-foreground">{timeAgo(s.createdAt)}</span>
-                        </div>
+                        <PostTitle share={s} />
                       </TableCell>
                       <TableCell className="text-right tabular-nums">{n(s.impressions)}</TableCell>
                       <TableCell className="text-right tabular-nums">{n(s.likes)}</TableCell>
                       <TableCell className="text-right tabular-nums">{n(s.comments)}</TableCell>
                       <TableCell className="text-right tabular-nums">{n(s.reposts)}</TableCell>
+                      <TableCell className="text-right">
+                        <BreakoutCell score={s.score} />
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -101,6 +95,42 @@ export default async function AnalyticsPage() {
             )}
           </CardContent>
         </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Your breakouts</CardTitle>
+            <CardDescription>Posts that did {BREAKOUT_AT}x your usual or more, over the last {BREAKOUT_DAYS / 7} weeks.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <BreakoutTimeline shares={mine.shares} from={breakoutsFrom} weeks={BREAKOUT_DAYS / 7} />
+          </CardContent>
+        </Card>
+
+        {team && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Team breakouts</CardTitle>
+              <CardDescription>
+                Who beat their own usual by {BREAKOUT_AT}x or more in the last {BREAKOUT_DAYS / 7} weeks, so a small account&apos;s great post counts as much as a big account&apos;s. Only admins see this.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <TeamBreakouts standings={team.standings} />
+            </CardContent>
+          </Card>
+        )}
+
+        {team && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Top breakout posts</CardTitle>
+              <CardDescription>The team&apos;s biggest posts against each author&apos;s own usual. Only admins see this.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <TopBreakouts shares={team.top} />
+            </CardContent>
+          </Card>
+        )}
 
         {isAdmin && (
           <Card>

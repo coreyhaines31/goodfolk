@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "@/lib/db";
+import { rankBreakouts, scoreOwnPosts, type OwnPost } from "@/lib/discover/score";
 
 // One person's numbers over a period. Analytics shows them; competitions score them. A null
 // means nothing was measured (LinkedIn impressions until LinkedIn approves the app, or a
@@ -126,3 +127,60 @@ export function formatScore(rule: Rule, value: number) {
   const n = value.toLocaleString("en", { maximumFractionDigits: digits, minimumFractionDigits: 0 });
   return unit === "%" ? `${n}%` : n;
 }
+
+// ---------- Breakouts ----------
+// Breakout views look back this far: long enough to see a few breakouts, short enough to be recent.
+export const BREAKOUT_DAYS = 84;
+
+// Shares since `from` with each one's breakout score (see scoreOwnPosts), newest first: one
+// person's when `userId` is set, otherwise the whole workspace's, for admins. Only current members.
+export async function loadBreakouts(organizationId: string, from: Date, userId?: string) {
+  const shares = await db.share.findMany({
+    where: { organizationId, userId, createdAt: { gte: from }, user: { members: { some: { organizationId } } } },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      userId: true,
+      network: true,
+      externalUrl: true,
+      impressions: true,
+      likes: true,
+      comments: true,
+      reposts: true,
+      metricsAt: true,
+      createdAt: true,
+      post: { select: { title: true } },
+      draft: { select: { title: true } },
+      user: { select: { name: true, image: true } },
+    },
+  });
+  const posts: OwnPost[] = shares.map((s) => ({
+    id: s.id,
+    userId: s.userId,
+    network: s.network,
+    createdAt: s.createdAt,
+    measured: s.metricsAt !== null,
+    impressions: s.impressions,
+    engagements: (s.likes ?? 0) + (s.comments ?? 0) + (s.reposts ?? 0),
+  }));
+  const scores = scoreOwnPosts(posts);
+  return { posts, scores, shares: shares.map((s) => ({ ...s, score: scores.get(s.id)! })) };
+}
+
+export type ScoredShare = Awaited<ReturnType<typeof loadBreakouts>>["shares"][number];
+
+// The team breakout leaderboard and the team's best breakouts. Admins only: callers check the role.
+export async function loadTeamBreakouts(organizationId: string, from: Date) {
+  const [{ posts, scores, shares }, members] = await Promise.all([
+    loadBreakouts(organizationId, from),
+    db.member.findMany({ where: { organizationId }, select: { user: { select: { id: true, name: true, image: true } } } }),
+  ]);
+  const people = members.map(({ user }) => ({ userId: user.id, name: user.name, image: user.image }));
+  const top = shares
+    .filter((s) => s.score.kind === "scored" && s.score.isBreakout)
+    .sort((a, b) => multiple(b) - multiple(a))
+    .slice(0, 10);
+  return { standings: rankBreakouts(people, posts, scores), top };
+}
+
+const multiple = (s: ScoredShare) => (s.score.kind === "scored" ? s.score.breakout : 0);
