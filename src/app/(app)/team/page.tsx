@@ -22,6 +22,8 @@ export default async function TeamPage() {
           accounts: { where: { providerId: { in: ["linkedin", "twitter"] } }, select: { providerId: true } },
           _count: { select: { shares: { where: { organizationId } } } },
           sessions: { take: 1, select: { id: true } },
+          // Admins see which pillars each person picked, never their ideas or drafts.
+          pillars: { where: { organizationId }, orderBy: [{ position: "asc" }, { createdAt: "asc" }], select: { id: true, name: true } },
         },
       },
     },
@@ -44,6 +46,7 @@ export default async function TeamPage() {
                   <TableHead>Teammate</TableHead>
                   <TableHead>Role</TableHead>
                   <TableHead>Connected</TableHead>
+                  <TableHead>Pillars</TableHead>
                   <TableHead className="text-right">Shares</TableHead>
                   <TableHead className="w-10" />
                 </TableRow>
@@ -79,6 +82,19 @@ export default async function TeamPage() {
                           <NetworkIcon key={a.providerId} network={a.providerId as Network} />
                         ))}
                       </div>
+                    </TableCell>
+                    <TableCell className="max-w-64">
+                      {m.pillars.length === 0 ? (
+                        <span className="text-muted-foreground">—</span>
+                      ) : (
+                        <div className="flex flex-wrap gap-1">
+                          {m.pillars.map((p) => (
+                            <Badge key={p.id} variant="outline" className="max-w-full truncate">
+                              {p.name}
+                            </Badge>
+                          ))}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{m._count.shares}</TableCell>
                     <TableCell>

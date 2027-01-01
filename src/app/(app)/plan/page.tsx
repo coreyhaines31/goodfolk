@@ -18,7 +18,7 @@ export default async function PlanPage() {
     db.scheduledShare.findMany({
       where: { organizationId, userId: user.id, OR: [{ scheduledFor: { gte: since } }, { status: "failed" }] },
       orderBy: { scheduledFor: "asc" },
-      include: { post: { select: { title: true } } },
+      include: { post: { select: { title: true } }, draft: { select: { title: true } } },
     }),
     db.account.findMany({ where: { userId: user.id }, select: { providerId: true } }),
   ]);
@@ -33,7 +33,8 @@ export default async function PlanPage() {
           scheduled={scheduled.map((s) => ({
             id: s.id,
             postId: s.postId,
-            title: s.post.title,
+            draftId: s.draftId,
+            title: s.post?.title ?? s.draft?.title ?? "Your own post",
             network: s.network as "linkedin" | "twitter",
             text: s.text,
             scheduledFor: s.scheduledFor.toISOString(),

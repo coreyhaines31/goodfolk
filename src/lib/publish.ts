@@ -6,17 +6,20 @@ import { networks, type Network } from "@/lib/networks";
 export type PublishResult = { ok: true; url: string; shareId: string } | { ok: false; error: string; reconnect?: boolean };
 
 // Posts a teammate's text from their own connected account and records the share. Both "Post to"
-// and scheduled posts go through here. Callers check the post belongs to the workspace.
+// and scheduled posts go through here, for an admin's post or the teammate's own draft (post null).
+// Callers check the post or draft belongs to the workspace and, for a draft, to the teammate.
 export async function publishShare({
   organizationId,
   userId,
   post,
+  draftId = null,
   network,
   text,
 }: {
   organizationId: string;
   userId: string;
-  post: { id: string; title: string; linkUrl: string | null };
+  post: { id: string; title: string; linkUrl: string | null } | null;
+  draftId?: string | null;
   network: Network;
   text: string;
 }): Promise<PublishResult> {
@@ -36,11 +39,11 @@ export async function publishShare({
   try {
     const { id, url } = await networks[network].publish(accessToken, account.accountId, {
       text: text.trim(),
-      linkUrl: post.linkUrl,
-      title: post.title,
+      linkUrl: post?.linkUrl ?? null,
+      title: post?.title ?? "",
     });
     const share = await db.share.create({
-      data: { organizationId, postId: post.id, userId, network, method: "api", externalUrl: url, externalId: id, text: text.trim() },
+      data: { organizationId, postId: post?.id ?? null, draftId, userId, network, method: "api", externalUrl: url, externalId: id, text: text.trim() },
     });
     return { ok: true, url, shareId: share.id };
   } catch (err) {

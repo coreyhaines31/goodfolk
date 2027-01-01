@@ -14,6 +14,8 @@ pnpm db:migrate
 pnpm dev
 ```
 
+`pnpm test` runs the unit tests for breakout scoring and the built-in idea generator.
+
 Sign in at `/login` with an email in `ADMIN_EMAILS` and create your workspace. Without `POSTSHIBA_API_KEY`, the sign-in link prints to the server log. Invite teammates from **Team**; each invite emails a sign-in link. Nobody else can sign in.
 
 Each company is a workspace (Better Auth's organization plugin), with owner, admin, and member roles. Posts and shares carry an `organizationId`, and every query filters on the session's active workspace. Only `ADMIN_EMAILS` can create workspaces; someone on several teams switches between them from the sidebar.
@@ -47,7 +49,23 @@ Tokens last 60 days and self-serve apps get no refresh token, so teammates recon
 
 **Competitions** (admins) set a period, a scoring rule (posts, impressions, engagements, impressions per follower, engagement rate, follower growth or growth %), networks, a prize, and per-person adjustments (score × multiplier + bonus, or sit out). The Leaderboard shows the top half with rank and the gap to the person ahead; everyone below the middle is listed by name as "still climbing" and sees only their own score and gap.
 
-Both jobs need `Authorization: Bearer $CRON_SECRET`. On Vercel, `vercel.json` schedules them (the per-minute publish job needs a Pro plan). Elsewhere, call them from any cron.
+## Your own posts: Discover, Ideas, and Drafts
+
+**Discover** lists posts in the company's niche that did far better than their author's usual: a post's impressions (X) or likes, comments and reposts (LinkedIn), divided by the author's median over their recent posts, so "25x" means 25 times their normal. The percentile ("top 1%") is computed within the workspace's feed. Admins set the niche (topics, keywords, accounts to follow) under **Settings** and can hide posts or authors. Teammates filter by network and topic and save or dismiss posts for themselves.
+
+Posts come through a provider interface in `src/lib/discover/provider.ts`:
+
+- `X_BEARER_TOKEN` turns on X recent search (the last 7 days). Each author's median comes from their last 20 original posts. X bills each post read on its pay-per-use plan; one refresh reads at most 100 search results plus 20 posts for each of 10 authors.
+- `TREG_API_KEY` turns on LinkedIn post search through Treg (the last month), plus the recent posts of each author and watched profile for their median. One refresh makes at most 16 Treg calls, about $0.06.
+- With neither, Discover shows made-up posts, labeled **Example data** on the page and on every card.
+
+The feed refreshes when an admin saves the niche or clicks Refresh, and daily through `/api/cron/discover`.
+
+**Ideas** gives each teammate 3 to 5 content pillars, suggested from their role, interests and the company messaging admins set under **Settings** (what we do, who it's for, talking points, topics to avoid). Each pillar shows LinkedIn and X ideas they can refresh, dismiss, or turn into a draft. With `AI_GATEWAY_API_KEY` set, a model writes them through Vercel AI Gateway (`AI_MODEL`, default `anthropic/claude-sonnet-5`); otherwise, or when the model fails, goodfolk's built-in generator does. The page says which one wrote them. Admins see each person's pillar names on **Team**, never their ideas or drafts.
+
+**Riff on this** (Discover) and **Make it a draft** (Ideas) start a private draft in **Drafts**. The teammate edits it, then posts it, opens it in the network's composer, or schedules it, and it shows on Your week. Nothing posts on its own.
+
+All three jobs need `Authorization: Bearer $CRON_SECRET`. On Vercel, `vercel.json` schedules them (the per-minute publish job needs a Pro plan). Elsewhere, call them from any cron.
 
 ## Where things live
 
@@ -57,7 +75,9 @@ Both jobs need `Authorization: Bearer $CRON_SECRET`. On Vercel, `vercel.json` sc
 - `src/lib/publish.ts`: the one publish path, used by "Post to" and scheduled posts
 - `src/lib/jobs/`: the publish and metrics jobs behind `/api/cron/[job]`
 - `src/lib/metrics.ts`: per-person stats, scoring rules, and ranking
-- `prisma/schema.prisma`: Better Auth tables (including workspaces) plus `Post` and `Share`
+- `src/lib/discover/`: Discover providers, breakout scoring, and the refresh job
+- `src/lib/ideas/`: the idea generator, AI and built-in
+- `prisma/schema.prisma`: Better Auth tables (including workspaces) plus `Post`, `Share`, and the Discover, Ideas and Draft tables
 
 ## License
 

@@ -18,7 +18,7 @@ export async function publishDueShares(now = new Date()) {
     where: { status: "scheduled", scheduledFor: { lte: now } },
     orderBy: { scheduledFor: "asc" },
     take: 50,
-    include: { post: true, user: { select: { email: true, name: true } } },
+    include: { post: true, draft: { select: { title: true } }, user: { select: { email: true, name: true } } },
   });
 
   let posted = 0;
@@ -27,19 +27,22 @@ export async function publishDueShares(now = new Date()) {
     const { count } = await db.scheduledShare.updateMany({ where: { id: item.id, status: "scheduled" }, data: { status: "posting" } });
     if (count === 0) continue;
 
-    // Never post for someone who has left the workspace, or a post an admin pulled.
+    // Never post for someone who has left the workspace, a post an admin pulled, or a deleted draft.
     const member = await db.member.findUnique({ where: { organizationId_userId: { organizationId: item.organizationId, userId: item.userId } } });
     const result = !member
       ? { ok: false as const, error: "You're no longer on this team." }
-      : item.post.archivedAt
+      : item.post?.archivedAt
         ? { ok: false as const, error: "An admin archived this post before it went out." }
-        : await publishShare({
-            organizationId: item.organizationId,
-            userId: item.userId,
-            post: item.post,
-            network: item.network as Network,
-            text: item.text,
-          });
+        : !item.post && !item.draftId
+          ? { ok: false as const, error: "You deleted the draft this post came from." }
+          : await publishShare({
+              organizationId: item.organizationId,
+              userId: item.userId,
+              post: item.post,
+              draftId: item.draftId,
+              network: item.network as Network,
+              text: item.text,
+            });
 
     if (result.ok) {
       posted++;
@@ -48,7 +51,7 @@ export async function publishDueShares(now = new Date()) {
     }
     failed++;
     await db.scheduledShare.update({ where: { id: item.id }, data: { status: "failed", error: result.error } });
-    if (member) await notifyFailure(item.user, networks[item.network as Network].label, item.post.title, result.error);
+    if (member) await notifyFailure(item.user, networks[item.network as Network].label, item.post?.title ?? item.draft?.title ?? "your own post", result.error);
   }
   return { due: due.length, posted, failed };
 }

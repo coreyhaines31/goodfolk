@@ -26,7 +26,7 @@ export default async function AnalyticsPage() {
       where: { organizationId, userId: user.id, createdAt: { gte: from } },
       orderBy: { createdAt: "desc" },
       take: 10,
-      select: { id: true, network: true, method: true, externalUrl: true, impressions: true, likes: true, comments: true, reposts: true, createdAt: true, post: { select: { title: true } } },
+      select: { id: true, network: true, method: true, externalUrl: true, impressions: true, likes: true, comments: true, reposts: true, createdAt: true, post: { select: { title: true } }, draft: { select: { title: true } } },
     }),
   ]);
   const me = stats.find((s) => s.userId === user.id)!;
@@ -82,10 +82,10 @@ export default async function AnalyticsPage() {
                           <NetworkIcon network={s.network as Network} className="size-3.5 shrink-0" />
                           {s.externalUrl ? (
                             <a href={s.externalUrl} target="_blank" rel="noopener" className="truncate font-bold hover:underline">
-                              {s.post.title}
+                              {s.post?.title ?? s.draft?.title ?? "Your own post"}
                             </a>
                           ) : (
-                            <span className="truncate font-bold">{s.post.title}</span>
+                            <span className="truncate font-bold">{s.post?.title ?? s.draft?.title ?? "Your own post"}</span>
                           )}
                           <span className="shrink-0 text-xs text-muted-foreground">{timeAgo(s.createdAt)}</span>
                         </div>

@@ -28,12 +28,29 @@ export async function linkedinFollowers(linkedinUrl: string) {
   return typeof output?.followers === "number" ? output.followers : null;
 }
 
-export async function linkedinRecentPosts(linkedinUrl: string) {
-  const output = await call<{ posts?: unknown[] }>("treg.linkedin.user.posts", { linkedin_url: linkedinUrl, limit: 30 });
+export async function linkedinRecentPosts(linkedinUrl: string, limit = 30) {
+  const output = await call<{ posts?: unknown[] }>("treg.linkedin.user.posts", { linkedin_url: linkedinUrl, limit });
   return (output?.posts ?? []).map(readPostRow);
 }
 
-export type LinkedInPostStats = { ids: string[]; text: string; likes: number | null; comments: number | null; reposts: number | null };
+// Public LinkedIn posts matching a keyword from the last month, for Discover. Rows carry url,
+// text, author_name, author_url, posted_at, reactions and comments.
+export async function linkedinSearchPosts(q: string) {
+  const output = await call<{ posts?: unknown[] }>("treg.linkedin.search.posts", { q, date_posted: "last-month" });
+  return (output?.posts ?? []).map(readPostRow);
+}
+
+export type LinkedInPostStats = {
+  ids: string[];
+  text: string;
+  likes: number | null;
+  comments: number | null;
+  reposts: number | null;
+  url: string | null;
+  postedAt: Date | null;
+  authorName: string | null;
+  authorUrl: string | null;
+};
 
 // Treg returns each provider's own row shape, so we look for the fields by name anywhere in the row.
 export function readPostRow(row: unknown): LinkedInPostStats {
@@ -49,7 +66,14 @@ export function readPostRow(row: unknown): LinkedInPostStats {
     return hit ? (hit[1] as number) : null;
   };
   const text = leaves.find(([k, v]) => /^(text|commentary|content|post_?text|description)$/i.test(k) && typeof v === "string");
+  const string = (pattern: RegExp) => leaves.find(([k, v]) => pattern.test(k) && typeof v === "string" && v)?.[1] as string | undefined;
+  const url = string(/^(url|post_?url|share_?url|permalink)$/i);
+  const postedAt = new Date(string(/^(posted_?at|published_?at|created_?at|date)$/i) ?? NaN);
   return {
+    url: url?.startsWith("https://") ? url : null,
+    postedAt: Number.isNaN(postedAt.getTime()) ? null : postedAt,
+    authorName: string(/^(author_?name|full_?name)$/i) ?? null,
+    authorUrl: string(/^(author_?url|author_?profile_?url|profile_?url)$/i) ?? null,
     ids: leaves.filter(([, v]) => typeof v === "string" && /urn:li:|\d{15,}/.test(v as string)).flatMap(([, v]) => (v as string).match(/\d{15,}/g) ?? []),
     text: (text?.[1] as string | undefined) ?? "",
     likes: count(/^(num_?)?(likes?|reactions?)(_?count)?$|^total_?reactions?(_?count)?$|^(like|reaction)_?count$/i),
