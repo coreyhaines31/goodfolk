@@ -51,20 +51,21 @@ export async function postDraft(id: string, input: z.input<typeof draftSchema>):
   // Nothing went out: drop the claim, and anything scheduled goes out as planned. If this fails,
   // the cron's sweep fails the claim and holds the draft's schedules for the teammate to check.
   const dropClaim = () => db.scheduledShare.delete({ where: { id: claim.id } }).catch((err) => console.error("Couldn't clear the posting claim for draft", draft.id, err));
-  // It may have gone out: fail the claim and hold the draft's schedules for the teammate to check,
-  // so nothing posts it again on its own. If this fails, the cron's sweep does the same later.
+  // It may have gone out: leave the claim as the draft's one failed row (it holds the text and
+  // network tried) for the teammate to check, and drop the draft's other waiting rows, so nothing
+  // posts it again on its own and a retry can post it at most once. Same rule as the cron's sweep,
+  // which also does this later if it fails here.
   const holdUnknown = () =>
     db
       .$transaction(async (tx) => {
         await lockDraft(tx, draft.id);
-        await tx.scheduledShare.updateMany({
+        const { count } = await tx.scheduledShare.updateMany({
           where: { id: claim.id, status: "posting" },
           data: { status: "failed", error: "goodfolk lost track of this post. Check your profile before posting it again." },
         });
-        await tx.scheduledShare.updateMany({
-          where: { draftId: draft.id, status: "scheduled" },
-          data: { status: "failed", error: "This draft may already have gone out. Check your profile before posting it again." },
-        });
+        if (count > 0) {
+          await tx.scheduledShare.deleteMany({ where: { draftId: draft.id, id: { not: claim.id }, status: { in: ["scheduled", "failed"] } } });
+        }
       })
       .catch((err) => console.error("Couldn't hold scheduled posts for draft", draft.id, err));
   let result;
