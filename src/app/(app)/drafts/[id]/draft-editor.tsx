@@ -256,7 +256,16 @@ function DeleteDraft({ id }: { id: string }) {
         </DialogHeader>
         <DialogFooter>
           <DialogClose render={<Button variant="outline" />}>Keep it</DialogClose>
-          <Button variant="destructive" disabled={pending} onClick={() => start(() => deleteDraft(id))}>
+          <Button
+            variant="destructive"
+            disabled={pending}
+            onClick={() =>
+              start(async () => {
+                const result = await deleteDraft(id);
+                if (result) toast.error(result.error);
+              })
+            }
+          >
             {pending ? <Loader2 className="animate-spin" /> : <Trash2 />}
             Delete draft
           </Button>

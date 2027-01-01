@@ -37,9 +37,14 @@ export async function postDraft(id: string, input: z.input<typeof draftSchema>):
   if (!text.trim()) return { ok: false, error: "Write something to post." };
   await db.draft.update({ where: { id: draft.id }, data: { network, text } });
   const result = await publishShare({ organizationId, userId: user.id, post: null, draftId: draft.id, network: network as Network, text });
+  if (!result.ok) return result;
+  // It went out now, so anything of it still waiting would post the same text again. A row the
+  // cron is already posting is left alone.
+  await db.scheduledShare.deleteMany({ where: { organizationId, userId: user.id, draftId: draft.id, status: { in: ["scheduled", "failed"] } } });
   revalidatePath(`/drafts/${id}`);
   revalidatePath("/drafts");
-  return result.ok ? { ok: true, url: result.url } : result;
+  revalidatePath("/plan");
+  return { ok: true, url: result.url };
 }
 
 // They opened the network's own post box with the draft filled in. Like the feed, we count the click.
@@ -53,8 +58,11 @@ export async function recordDraftComposerShare(id: string, input: z.input<typeof
 }
 
 // Deletes the draft and anything of it still waiting to go out. Posted shares stay on the record.
-export async function deleteDraft(id: string) {
+// Refuses while the cron is posting it, so that post is recorded against the draft.
+export async function deleteDraft(id: string): Promise<{ error: string } | void> {
   const { draft } = await ownDraft(id);
+  const posting = await db.scheduledShare.count({ where: { draftId: draft.id, status: "posting" } });
+  if (posting > 0) return { error: "This draft is going out right now. Try again in a moment." };
   await db.scheduledShare.deleteMany({ where: { draftId: draft.id, status: { in: ["scheduled", "failed"] } } });
   await db.draft.delete({ where: { id: draft.id } });
   revalidatePath("/drafts");

@@ -50,14 +50,14 @@ export async function refreshDiscover(organizationId: string) {
     }
   }
 
+  // Saved posts are always kept, so a provider key that's missing for a while doesn't lose
+  // teammates' saves; loadFeed hides posts from inactive sources.
   const sources = activeSources();
   await db.discoverPost.deleteMany({
     where: {
       organizationId,
-      OR: [
-        { source: { notIn: sources } },
-        { postedAt: { lt: new Date(started.getTime() - KEEP_DAYS * 86_400_000) }, reactions: { none: { kind: "saved" } } },
-      ],
+      reactions: { none: { kind: "saved" } },
+      OR: [{ source: { notIn: sources } }, { postedAt: { lt: new Date(started.getTime() - KEEP_DAYS * 86_400_000) } }],
     },
   });
   await db.workspaceSettings.upsert({
@@ -73,12 +73,19 @@ export async function refreshAllDiscover() {
   const example = discoverProviders().some((p) => p.example);
   const workspaces = await db.workspaceSettings.findMany({ select: { organizationId: true, nicheTopics: true, nicheKeywords: true, watchedAccounts: true } });
   let refreshed = 0;
+  let failed = 0;
   for (const w of workspaces) {
     if (!example && w.nicheTopics.length + w.nicheKeywords.length + w.watchedAccounts.length === 0) continue;
-    await refreshDiscover(w.organizationId);
-    refreshed++;
+    try {
+      await refreshDiscover(w.organizationId);
+      refreshed++;
+    } catch (err) {
+      // One workspace's failure shouldn't stop the rest.
+      console.error("Discover refresh", w.organizationId, err);
+      failed++;
+    }
   }
-  return { refreshed };
+  return { refreshed, failed };
 }
 
 // The feed for one person: posts from the active sources in the last 30 days that admins haven't
