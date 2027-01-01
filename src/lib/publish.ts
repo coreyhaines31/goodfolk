@@ -14,20 +14,29 @@ export async function lockDraft(tx: Prisma.TransactionClient, draftId: string) {
 
 // A post that may have gone out: fail its "posting" row with `error` and, for a draft, make it the
 // draft's one failed row by deleting the draft's other waiting rows, so nothing of it posts again
-// on its own and a retry posts it at most once. The cron's sweep applies the same rule. Returns how
-// many other rows it cleared.
+// on its own and a retry posts it at most once. The cron's sweep applies the same rule. Returns
+// how many of the draft's upcoming schedules it cleared, or null when the row was no longer
+// posting (something else resolved it) and nothing changed.
 export async function holdUncertain(id: string, draftId: string | null, error: string) {
   return db.$transaction(async (tx) => {
     if (draftId) await lockDraft(tx, draftId);
     const { count } = await tx.scheduledShare.updateMany({ where: { id, status: "posting" }, data: { status: "failed", error } });
-    if (count === 0 || !draftId) return 0;
-    return (await tx.scheduledShare.deleteMany({ where: { draftId, id: { not: id }, status: { in: ["scheduled", "failed"] } } })).count;
+    if (count === 0) return null;
+    return draftId ? clearOthers(tx, draftId, id) : 0;
   });
+}
+
+// Deletes a draft's waiting rows other than `keep`, under its lock. Returns how many were upcoming
+// schedules ("scheduled"), the ones worth telling the teammate about.
+export async function clearOthers(tx: Prisma.TransactionClient, draftId: string, keep: string) {
+  const others = { draftId, id: { not: keep } };
+  const scheduled = await tx.scheduledShare.count({ where: { ...others, status: "scheduled" } });
+  await tx.scheduledShare.deleteMany({ where: { ...others, status: { in: ["scheduled", "failed"] } } });
+  return scheduled;
 }
 
 // A "posting" row means the draft is going out right now (the cron, a retry, or "Post now"), so
 // nothing else of it may post or be scheduled until it's done.
-
 export async function draftPosting(tx: Prisma.TransactionClient, draftId: string) {
   return (await tx.scheduledShare.count({ where: { draftId, status: "posting" } })) > 0;
 }

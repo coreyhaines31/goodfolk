@@ -2,7 +2,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { lostTrack, networks, type Network } from "@/lib/networks";
-import { draftPosting, holdUncertain, lockDraft, publishShare, type PublishResult } from "@/lib/publish";
+import { clearOthers, draftPosting, holdUncertain, lockDraft, publishShare, type PublishResult } from "@/lib/publish";
 
 // Publishes every scheduled share whose time has come. Run it every minute. Each row is claimed
 // with a conditional update first, so two overlapping runs never post the same thing twice.
@@ -15,10 +15,22 @@ export async function publishDueShares(now = new Date()) {
   const stuck = await db.scheduledShare.findMany({
     where: { status: "posting", updatedAt: stale },
     orderBy: { updatedAt: "asc" },
-    select: { id: true, draftId: true, postId: true, userId: true, network: true, updatedAt: true },
+    select: {
+      id: true,
+      organizationId: true,
+      draftId: true,
+      postId: true,
+      userId: true,
+      network: true,
+      updatedAt: true,
+      post: { select: { title: true } },
+      draft: { select: { title: true } },
+      user: { select: { email: true, name: true } },
+    },
   });
   for (const row of stuck) {
-    await db.$transaction(async (tx) => {
+    // null when it went out or something else resolved it; else how many schedules it cleared.
+    const unsure = await db.$transaction(async (tx) => {
       if (row.draftId) await lockDraft(tx, row.draftId);
       // A share of the same draft recorded since it started posting (a minute early, for clock
       // skew), and not already credited to another scheduled row, means it went out. An admin
@@ -46,13 +58,16 @@ export async function publishDueShares(now = new Date()) {
         where: { id: row.id, status: "posting", updatedAt: row.updatedAt },
         data: share ? { status: "posted", shareId: share.id, error: null } : { status: "failed", error: lostTrack },
       });
+      if (count === 0) return null;
       // Either way this row is the draft's one record of the attempt: it went out, or it's the one
       // failed row (with the text and network tried) for the teammate to check. Nothing else of
       // the draft may go out on its own.
-      if (count > 0 && row.draftId) {
-        await tx.scheduledShare.deleteMany({ where: { draftId: row.draftId, id: { not: row.id }, status: { in: ["scheduled", "failed"] } } });
-      }
+      const cleared = row.draftId ? await clearOthers(tx, row.draftId, row.id) : 0;
+      return share ? null : cleared;
     });
+    if (unsure === null) continue;
+    const member = await db.member.findUnique({ where: { organizationId_userId: { organizationId: row.organizationId, userId: row.userId } } });
+    if (member) await notifyUnconfirmed(row.user, networks[row.network as Network].label, row.post?.title ?? row.draft?.title ?? "your own post", unsure);
   }
 
   const due = await db.scheduledShare.findMany({
@@ -102,25 +117,34 @@ export async function publishDueShares(now = new Date()) {
       continue;
     }
     failed++;
-    // It may have gone out: fail it without claiming it didn't (no "didn't go out" email), and make
-    // it the draft's one failed row so nothing else of the draft posts on its own.
+    // It may have gone out: fail it without claiming it didn't (a "couldn't confirm" email, not
+    // "didn't go out"), and make it the draft's one failed row so nothing else of it posts on its own.
     const label = networks[item.network as Network].label;
     const title = item.post?.title ?? item.draft?.title ?? "your own post";
     if (result.unknownOutcome) {
-      const cleared = await holdUncertain(item.id, item.draftId, result.error);
-      await notify(
-        item.user,
-        `We couldn't confirm your ${label} post went out`,
-        `Your scheduled ${label} post for "${title}" may have gone out, but ${label} didn't confirm it.\n` +
-          `Check your profile before posting it again.` +
-          (cleared > 0 ? ` So it can't go out twice, we also cleared the other ${cleared === 1 ? "time" : "times"} you'd scheduled this draft.` : ""),
-      );
+      try {
+        const cleared = await holdUncertain(item.id, item.draftId, result.error);
+        if (cleared !== null) await notifyUnconfirmed(item.user, label, title, cleared);
+      } catch (err) {
+        // The row stays "posting"; the sweep fails it, clears the draft's other rows, and emails.
+        console.error("Couldn't hold unconfirmed post", item.id, err);
+      }
       continue;
     }
     await db.scheduledShare.update({ where: { id: item.id }, data: { status: "failed", error: result.error } });
     if (member) await notify(item.user, `Your ${label} post didn't go out`, `Your scheduled ${label} post for "${title}" didn't go out:\n${result.error}\n\nYour text is saved. Fix it, reschedule it, or post it now from your week.`);
   }
   return { due: due.length, posted, failed };
+}
+
+function notifyUnconfirmed(user: { email: string; name: string }, label: string, title: string, cleared: number) {
+  return notify(
+    user,
+    `We couldn't confirm your ${label} post went out`,
+    `Your scheduled ${label} post for "${title}" may have gone out, but ${label} didn't confirm it.\n` +
+      `Check your profile before posting it again.` +
+      (cleared > 0 ? ` So it can't go out twice, we also cleared the other ${cleared === 1 ? "time" : "times"} you'd scheduled this draft.` : ""),
+  );
 }
 
 async function notify(user: { email: string; name: string }, subject: string, body: string) {

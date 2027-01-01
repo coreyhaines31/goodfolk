@@ -8,7 +8,8 @@ export type Network = "linkedin" | "twitter";
 export class PublishRejected extends Error {}
 
 // What goodfolk says when it can't tell whether a post went out. The server stores these on the
-// failed row, and the UI matches them to word it as unconfirmed, not failed.
+// failed row, and the UI (isUnconfirmed) matches these exact strings to word it as unconfirmed,
+// not failed, so change them only here.
 export const lostTrack = "goodfolk lost track of this post. Check your profile before posting it again.";
 const unconfirmedStart = "We couldn't confirm whether ";
 export const unconfirmed = (label: string) => `${unconfirmedStart}${label} posted this. Check your profile before posting it again.`;
