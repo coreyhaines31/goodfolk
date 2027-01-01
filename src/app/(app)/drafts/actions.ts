@@ -36,11 +36,36 @@ export async function postDraft(id: string, input: z.input<typeof draftSchema>):
   const { network, text } = draftSchema.parse(input);
   if (!text.trim()) return { ok: false, error: "Write something to post." };
   await db.draft.update({ where: { id: draft.id }, data: { network, text } });
+
+  // Once it goes out now, anything of it still waiting would post the same text again. Take those
+  // rows away before posting so the cron can't claim one meanwhile, and put them back if the post
+  // fails. Each row is removed only while it's still waiting; one the cron claimed is left alone.
+  const pending = await db.scheduledShare.findMany({ where: { organizationId, userId: user.id, draftId: draft.id, status: { in: ["scheduled", "failed"] } } });
+  const held: typeof pending = [];
+  for (const row of pending) {
+    const { count } = await db.scheduledShare.deleteMany({ where: { id: row.id, status: row.status } });
+    if (count > 0) held.push(row);
+  }
+  const restore = async () => {
+    try {
+      if (held.length > 0) await db.scheduledShare.createMany({ data: held });
+    } catch (err) {
+      console.error("Couldn't restore scheduled posts for draft", draft.id, err);
+    }
+    revalidatePath("/plan");
+  };
+
+  // Nothing of it is claimable now, so if the cron isn't posting it at this point, it won't start.
+  if ((await db.scheduledShare.count({ where: { draftId: draft.id, status: "posting" } })) > 0) {
+    await restore();
+    return { ok: false, error: "This draft is going out right now. Check your profile in a moment before posting it again." };
+  }
+
   const result = await publishShare({ organizationId, userId: user.id, post: null, draftId: draft.id, network: network as Network, text });
-  if (!result.ok) return result;
-  // It went out now, so anything of it still waiting would post the same text again. A row the
-  // cron is already posting is left alone.
-  await db.scheduledShare.deleteMany({ where: { organizationId, userId: user.id, draftId: draft.id, status: { in: ["scheduled", "failed"] } } });
+  if (!result.ok) {
+    await restore();
+    return result;
+  }
   revalidatePath(`/drafts/${id}`);
   revalidatePath("/drafts");
   revalidatePath("/plan");
