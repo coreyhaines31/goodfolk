@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BookMarked, CalendarDays, ChartNoAxesColumn, Check, ChevronsUpDown, Compass, Lightbulb, Link2, LogOut, Medal, Monitor, Moon, Newspaper, NotebookPen, PenSquare, Plus, Rocket, Settings2, Sun, Trophy, Users } from "lucide-react";
+import { BookMarked, CalendarDays, ChartNoAxesColumn, Check, ChevronsUpDown, Compass, Lightbulb, Link2, LogOut, Medal, Monitor, Moon, Newspaper, NotebookPen, PenSquare, Plus, Rocket, Settings2, Sun, Trophy, Users, MessageSquareReply, Flame } from "lucide-react";
 import { useTheme } from "next-themes";
 import { Logo } from "@/components/logo";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -42,12 +42,14 @@ const shareNav = [
   { href: "/", label: "Feed", icon: Newspaper },
   { href: "/boost", label: "Boost", icon: Rocket },
   { href: "/discover", label: "Discover", icon: Compass },
+  { href: "/engage", label: "Engage", icon: MessageSquareReply },
   { href: "/ideas", label: "Ideas", icon: Lightbulb },
   { href: "/library", label: "Library", icon: BookMarked },
   { href: "/drafts", label: "Drafts", icon: NotebookPen },
   { href: "/plan", label: "Your week", icon: CalendarDays },
   { href: "/leaderboard", label: "Leaderboard", icon: Trophy },
   { href: "/analytics", label: "Analytics", icon: ChartNoAxesColumn },
+  { href: "/warm-leads", label: "Warm leads", icon: Flame },
   { href: "/connections", label: "Connections", icon: Link2 },
 ];
 const adminNav = [

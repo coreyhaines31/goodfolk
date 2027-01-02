@@ -14,7 +14,7 @@ pnpm db:migrate
 pnpm dev
 ```
 
-`pnpm test` runs the unit tests for breakout scoring (Discover and teammates' own posts), the built-in idea generator, and library search and its no-AI chat.
+`pnpm test` runs the unit tests for breakout scoring (Discover and teammates' own posts), the built-in idea generator, library search and its no-AI chat, the warm leads weeks, rollup and CSV, and the engagement list's selection and built-in comment drafts.
 
 Sign in at `/login` with an email in `ADMIN_EMAILS` and create your workspace. Without `POSTSHIBA_API_KEY`, the sign-in link prints to the server log. Invite teammates from **Team**; each invite emails a sign-in link. Nobody else can sign in.
 
@@ -65,9 +65,24 @@ The feed refreshes when an admin saves the niche or clicks Refresh, and daily th
 
 **Ideas** gives each teammate 3 to 5 content pillars, suggested from their role, interests and the company messaging admins set under **Settings** (what we do, who it's for, talking points, topics to avoid). Each pillar shows LinkedIn and X ideas they can refresh, dismiss, or turn into a draft. With `AI_GATEWAY_API_KEY` set, a model writes them through Vercel AI Gateway (`AI_MODEL`, default `anthropic/claude-sonnet-5`); otherwise, or when the model fails, goodfolk's built-in generator does. The page says which one wrote them. Admins see each person's pillar names on **Team**, never their ideas or drafts.
 
+**Engage** gives each teammate 5 to 10 fresh posts a day worth a thoughtful comment, each with a drafted comment they edit, copy, and post themselves on the network. goodfolk never comments, reacts, or posts for anyone: LinkedIn and X ban engagement pods and automation. The list draws on Discover's feed (its niche, watched accounts, hidden posts, and the person's dismissals) plus the target accounts and prospects admins add under **Engage > Targets**. It ranks posts from the last week by prospect or target status, fit with the person's pillars and interests, and breakout, with at most two per author. It also spreads teammates across posts, so a team doesn't pile onto one post. Drafts come from the same AI Gateway model as Ideas when `AI_GATEWAY_API_KEY` is set, and from a built-in drafter otherwise, which quotes the post and leaves [brackets] for the person's own words; the page says which wrote them. Done and skipped marks are per person, per day, and a post someone handled never comes back. X targets are read with `X_BEARER_TOKEN` (one recent search per 20 or so handles) and LinkedIn targets through Treg with `TREG_API_KEY` (up to 10 profiles a day); without the key, the page names what's missing. The list rolls over at 10:00 UTC, and `/api/cron/engage` prepares the day's lists at 10:05 UTC for everyone active in the last two weeks, and anyone else gets theirs on their first visit. With example data in Discover, Engage labels the same example posts and never links them.
+
 **Riff on this** (Discover) and **Make it a draft** (Ideas) start a private draft in **Drafts**. The teammate edits it, then posts it, opens it in the network's composer, or schedules it, and it shows on Your week. Nothing posts on its own.
 
-All three jobs need `Authorization: Bearer $CRON_SECRET`. On Vercel, `vercel.json` schedules them (the per-minute publish job needs a Pro plan). Elsewhere, call them from any cron.
+All the jobs under `/api/cron` (publish, metrics, discover, engage, warm-leads, and boost) need `Authorization: Bearer $CRON_SECRET`. On Vercel, `vercel.json` schedules them (the per-minute publish job needs a Pro plan). Elsewhere, call them from any cron.
+
+## Warm leads
+
+**Warm leads** lists, week by week (Monday to Sunday, UTC), the people who liked, commented on or reposted posts goodfolk published for each teammate, with the network, what they did, which post, and when. Members see only the people on their own posts. Admins also get a company rollup for sales: one row per person, with how often they engaged, how, which teammates they engaged with, and first and last seen. **Download CSV** exports the rollup for admins and a member's own list for members.
+
+goodfolk only reads engagers. It never likes, comments, reposts or messages anyone; the page links to the original post and the person's profile, and any follow-up is the teammate's own.
+
+Engagers come through a provider interface in `src/lib/warm-leads/provider.ts`, read daily by `/api/cron/warm-leads` for posts from the last 14 days (admins can also click **Check now**):
+
+- **X**: likers, reposters, quotes and replies (replies from recent search, the last 7 days). X shows likers only to the post's author, so likes are read with each teammate's own X connection, which now asks for `like.read`; teammates who connected X earlier reconnect on **Connections** to include likes. With only `X_BEARER_TOKEN`, it reads reposts, quotes and replies. X bills each read.
+- **LinkedIn**: comments and reactions through Treg when `TREG_API_KEY` is set, about $0.0015 to $0.004 per call, two calls per post. This data is partial: it comes from public data and can miss people, reactions often have no date, and nobody shares who reposted. The page and every LinkedIn row say so.
+
+Without a source, the page says what to set. Posts shared with "Open in" have no post ID, so goodfolk can't read who engaged with them.
 
 ## The library and its chat
 
@@ -91,8 +106,10 @@ Admins turn it on under **Settings** (it starts off). `/api/cron/boost` runs eve
 - `src/lib/metrics.ts`: per-person stats, scoring rules, and ranking
 - `src/lib/discover/`: Discover providers, breakout scoring, and the refresh job
 - `src/lib/ideas/`: the idea and library-chat generator, AI and built-in
+- `src/lib/engage/`: the daily engagement list: selection, comment drafts (AI and built-in), target posts, and the daily job
 - `src/lib/library/`: library search and ranking, and who can see, edit and remove each item
 - `src/lib/boost/`: teammate boost: who gets nudged, email caps and opt-outs, comment drafts, and the boost email job
+- `src/lib/warm-leads/`: engager sources, the daily sync, weekly grouping, the sales rollup, and the CSV
 - `prisma/schema.prisma`: Better Auth tables (including workspaces) plus `Post`, `Share`, and the Discover, Ideas, Draft and Library tables
 
 ## License

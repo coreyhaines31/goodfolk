@@ -1,6 +1,6 @@
 import "server-only";
 import { linkedinRecentPosts, linkedinSearchPosts, type LinkedInPostStats } from "@/lib/treg";
-import { matchTopic, watchedAccounts } from "./niche";
+import { matchTopic, profileKey, watchedAccounts } from "./niche";
 import type { DiscoverProvider, NichePost } from "./provider";
 import { MIN_BREAKOUT, scoreBreakout } from "./score";
 
@@ -17,7 +17,6 @@ const MAX_AGE_MS = 30 * 86_400_000;
 
 const engagements = (r: LinkedInPostStats) => (r.likes ?? 0) + (r.comments ?? 0) + (r.reposts ?? 0);
 const postId = (r: LinkedInPostStats) => r.ids[0] ?? r.url ?? "";
-const profileKey = (url: string) => url.replace(/^https?:\/\/([a-z]{2,3}\.)?(www\.)?linkedin\.com/i, "").replace(/\/$/, "").toLowerCase();
 const nameFromUrl = (url: string) =>
   decodeURIComponent(url.split("/").filter(Boolean).pop() ?? "LinkedIn member")
     .replace(/-[0-9a-f]{6,}$/i, "")
