@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { boostRecipients, commentDraft, draftCount, emailDecision, firstHourLeft, MAX_EMAILS_PER_DAY, quoteFrom } from "./rules.ts";
+import { createHmac } from "node:crypto";
+import { boostRecipients, commentDraft, draftCount, emailDecision, firstHourLeft, greeting, MAX_EMAILS_PER_DAY, publicAppUrl, quoteFrom } from "./rules.ts";
 import { readUnsubscribeToken, unsubscribeToken } from "./token.ts";
 
 test("recipients leave out the author, people who turned nudges off, and anyone already nudged", () => {
@@ -68,17 +69,50 @@ test("first hour countdown", () => {
   assert.equal(firstHourLeft(posted, new Date("2027-01-02T11:30:00Z")), 0);
 });
 
-test("unsubscribe tokens round-trip and can't be forged or moved to another nudge", () => {
+test("unsubscribe tokens name the person and workspace, reveal neither, and can't be forged", () => {
   const secret = "s3cret";
-  const token = unsubscribeToken("cm123abc", secret);
-  assert.equal(readUnsubscribeToken(token, secret), "cm123abc");
+  const token = unsubscribeToken("org_123", "user_456", secret);
+  assert.deepEqual(readUnsubscribeToken(token, secret), { organizationId: "org_123", userId: "user_456" });
+  assert.ok(!token.includes("org_123") && !token.includes("user_456") && !Buffer.from(token.slice(3), "base64url").toString("latin1").includes("user_456"));
   assert.equal(readUnsubscribeToken(token, "other-secret"), null);
-  const [, sig] = token.split(".");
-  assert.equal(readUnsubscribeToken(`cm999xyz.${sig}`, secret), null);
-  assert.equal(readUnsubscribeToken(`${token}x`, secret), null);
+  // Flip one byte of the sealed payload: authentication fails instead of naming someone else.
+  const raw = Buffer.from(token.slice(3), "base64url");
+  raw[raw.length - 1] ^= 1;
+  assert.equal(readUnsubscribeToken(`v2.${raw.toString("base64url")}`, secret), null);
+  assert.equal(readUnsubscribeToken("v2.", secret), null);
+  assert.equal(readUnsubscribeToken("v2.!!!", secret), null);
+  // Two emails to the same person get different links that both work.
+  const again = unsubscribeToken("org_123", "user_456", secret);
+  assert.notEqual(again, token);
+  assert.deepEqual(readUnsubscribeToken(again, secret), { organizationId: "org_123", userId: "user_456" });
+});
+
+test("links from before the token named the person still parse, and only with a valid signature", () => {
+  const secret = "s3cret";
+  const sig = (id: string) => createHmac("sha256", secret).update(`boost-unsubscribe:${id}`).digest("base64url");
+  assert.deepEqual(readUnsubscribeToken(`cm123abc.${sig("cm123abc")}`, secret), { nudgeId: "cm123abc" });
+  assert.equal(readUnsubscribeToken(`cm999xyz.${sig("cm123abc")}`, secret), null);
+  assert.equal(readUnsubscribeToken(`cm123abc.${sig("cm123abc")}x`, secret), null);
   assert.equal(readUnsubscribeToken("cm123abc", secret), null);
-  assert.equal(readUnsubscribeToken(`${token}.extra`, secret), null);
-  assert.ok(!token.includes("@"));
+  assert.equal(readUnsubscribeToken(`cm123abc.${sig("cm123abc")}.extra`, secret), null);
+});
+
+test("email links need a public address", () => {
+  assert.equal(publicAppUrl("https://goodfolksocial.com/"), "https://goodfolksocial.com");
+  assert.equal(publicAppUrl(" https://app.goodfolksocial.com "), "https://app.goodfolksocial.com");
+  assert.equal(publicAppUrl("https://example.com/goodfolk/"), "https://example.com/goodfolk");
+  for (const bad of [undefined, "", "   ", "not a url", "ftp://goodfolksocial.com", "http://localhost:3000", "http://127.0.0.1:3000", "http://[::1]:3000", "http://app.localhost", "http://10.0.0.5", "http://192.168.1.2", "http://172.20.0.1", "http://devbox.local", "http://web:3000", "http://api.internal"]) {
+    assert.equal(publicAppUrl(bad), null, String(bad));
+  }
+  assert.equal(publicAppUrl("http://172.32.0.1"), "http://172.32.0.1", "outside 172.16/12 is public");
+});
+
+test("greeting uses the first name, or none", () => {
+  assert.equal(greeting("Ana Li"), "Hi Ana,");
+  assert.equal(greeting("  Ben  "), "Hi Ben,");
+  assert.equal(greeting(""), "Hi,");
+  assert.equal(greeting("   "), "Hi,");
+  assert.equal(greeting(null), "Hi,");
 });
 
 const text = "We cut onboarding from two weeks to two days. Here's what changed: https://example.com #onboarding";

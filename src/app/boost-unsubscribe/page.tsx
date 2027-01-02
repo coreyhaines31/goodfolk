@@ -4,7 +4,8 @@ import { MailX } from "lucide-react";
 import { BrandScreen } from "@/components/brand-screen";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { readUnsubscribeToken } from "@/lib/boost/token";
+import { resolveUnsubscribe } from "@/lib/boost/nudges";
+import { db } from "@/lib/db";
 import { unsubscribeFromBoost } from "./actions";
 
 // The link at the bottom of every boost email. It works without signing in and shows nothing about
@@ -22,9 +23,16 @@ export default function BoostUnsubscribePage({ searchParams }: PageProps<"/boost
 async function Unsubscribe({ searchParams }: Pick<PageProps<"/boost-unsubscribe">, "searchParams">) {
   const params = await searchParams;
   const token = typeof params.t === "string" ? params.t : "";
-  const secret = process.env.BETTER_AUTH_SECRET;
-  const valid = !!secret && !!readUnsubscribeToken(token, secret);
-  const done = valid && params.done === "1";
+  const target = await resolveUnsubscribe(token);
+  const [member, pref] = target
+    ? await Promise.all([
+        db.member.findUnique({ where: { organizationId_userId: target }, select: { id: true } }),
+        db.boostPreference.findUnique({ where: { organizationId_userId: target }, select: { emails: true, nudges: true } }),
+      ])
+    : [null, null];
+  const valid = !!target;
+  // What's stored decides, not the URL: off when they turned emails or all nudges off, or left the team.
+  const done = valid && (!member || pref?.emails === false || pref?.nudges === false);
 
   return (
     <Card>

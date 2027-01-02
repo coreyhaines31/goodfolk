@@ -63,6 +63,38 @@ export function emailDecision({
   return "send";
 }
 
+// The app's public base URL for links in emails, or null when it's missing, not http(s), or points
+// at this machine or a private network (localhost, 127.0.0.1, 10.x, a .local name and so on): a
+// link there would only work on the server.
+export function publicAppUrl(raw: string | undefined) {
+  if (!raw?.trim()) return null;
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const local =
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    (!host.includes(".") && !host.includes(":")) ||
+    /^(127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+    host === "::1" ||
+    (/^f[cd]/.test(host) && host.includes(":"));
+  if (!/^https?:$/.test(url.protocol) || local) return null;
+  return url.origin + url.pathname.replace(/\/$/, "");
+}
+
+// "Hi Ana," from a full name, or just "Hi," when there's no name to use.
+export function greeting(name: string | null | undefined) {
+  const first = name?.trim().split(/\s+/)[0];
+  return first ? `Hi ${first},` : "Hi,";
+}
+
 // Minutes left in the post's first hour, or 0 once it's over.
 export function firstHourLeft(postedAt: Date, now: Date) {
   return Math.max(0, Math.ceil((EMAIL_WINDOW_MS - (now.getTime() - postedAt.getTime())) / 60_000));
