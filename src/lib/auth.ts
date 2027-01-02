@@ -23,7 +23,8 @@ const optionalProvider = (id: string, scope: string[], options: { disableDefault
 const linkedin = optionalProvider("LINKEDIN", ["w_member_social"]);
 // Better Auth's X defaults add users.email, which X may refuse for this app. X is only linked to a
 // signed-in teammate, so we never need the email: ask for exactly what posting and metrics use.
-const twitter = optionalProvider("X", ["users.read", "tweet.read", "tweet.write", "offline.access"], { disableDefaultScope: true });
+// like.read lets warm leads read who liked the teammate's own posts (X shows likers only to the author).
+const twitter = optionalProvider("X", ["users.read", "tweet.read", "tweet.write", "like.read", "offline.access"], { disableDefaultScope: true });
 
 export const auth = betterAuth({
   database: prismaAdapter(db, { provider: "postgresql" }),
