@@ -507,8 +507,10 @@ model BoostNudge {
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   commentDraft   String
   status         String       @default("new") // "new" | "done" | "dismissed"
-  // null: waiting for the boost job. "sending" | "sent" | "failed", or why it was skipped:
-  // "opted_out" | "capped" | "too_late" | "off" (boost turned off) | "left" (no longer on the team)
+  // null: waiting for the boost job (also while emails can't go out yet: no POSTSHIBA_API_KEY or no
+  // public BETTER_AUTH_URL). "sending" (claimed) | "sent" | "failed" (never retried), or why it
+  // got no email: "opted_out" | "capped" (daily or per-colleague cap) | "too_late" (first hour over)
+  // | "off" (boost turned off) | "left" (no longer on the team) | "handled" (marked done or dismissed)
   emailStatus    String?
   emailedAt      DateTime?
   createdAt      DateTime     @default(now())
