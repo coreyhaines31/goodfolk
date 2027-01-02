@@ -54,6 +54,16 @@ export async function nudgeTeammates(shareId: string) {
   }
 }
 
+// What boost emails still need, in plain words, for admins. In-app nudges work without any of it.
+export function boostEmailSetup() {
+  const missing: string[] = [];
+  if (!process.env.POSTSHIBA_API_KEY) missing.push("POSTSHIBA_API_KEY (without it, boost emails print to the server log instead of sending)");
+  else if (!process.env.EMAIL_FROM) missing.push("EMAIL_FROM, an address on your verified PostShiba domain");
+  if (!process.env.CRON_SECRET) missing.push("CRON_SECRET, so the every-minute /api/cron/boost job can run");
+  if (!process.env.BETTER_AUTH_URL) missing.push("BETTER_AUTH_URL, so links in emails point to your goodfolk");
+  return missing;
+}
+
 const appUrl = () => (process.env.BETTER_AUTH_URL ?? "http://localhost:3000").replace(/\/$/, "");
 
 // A link that turns boost emails off without signing in. Without a secret to sign it, the email

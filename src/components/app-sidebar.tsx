@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BookMarked, CalendarDays, ChartNoAxesColumn, Check, ChevronsUpDown, Compass, Lightbulb, Link2, LogOut, Medal, Monitor, Moon, Newspaper, NotebookPen, PenSquare, Plus, Settings2, Sun, Trophy, Users } from "lucide-react";
+import { BookMarked, CalendarDays, ChartNoAxesColumn, Check, ChevronsUpDown, Compass, Lightbulb, Link2, LogOut, Medal, Monitor, Moon, Newspaper, NotebookPen, PenSquare, Plus, Rocket, Settings2, Sun, Trophy, Users } from "lucide-react";
 import { useTheme } from "next-themes";
 import { Logo } from "@/components/logo";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -40,6 +40,7 @@ type Workspace = { id: string; name: string };
 
 const shareNav = [
   { href: "/", label: "Feed", icon: Newspaper },
+  { href: "/boost", label: "Boost", icon: Rocket },
   { href: "/discover", label: "Discover", icon: Compass },
   { href: "/ideas", label: "Ideas", icon: Lightbulb },
   { href: "/library", label: "Library", icon: BookMarked },
