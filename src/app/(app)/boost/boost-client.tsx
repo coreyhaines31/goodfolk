@@ -55,8 +55,13 @@ export function NudgeCard({ nudge }: { nudge: NudgeView }) {
 
   const mark = (status: "done" | "dismissed") =>
     start(async () => {
-      await setNudgeStatus(nudge.id, status);
-      toast(status === "done" ? "Nice. Marked done." : "Dismissed.", { action: { label: "Undo", onClick: () => setNudgeStatus(nudge.id, "new") } });
+      try {
+        await setNudgeStatus(nudge.id, status);
+      } catch {
+        toast.error("Couldn't save that. Try again.");
+        return;
+      }
+      toast(status === "done" ? "Nice. Marked done." : "Dismissed.", { action: { label: "Undo", onClick: () => undo(nudge.id) } });
     });
 
   return (
@@ -123,10 +128,19 @@ export function NudgeCard({ nudge }: { nudge: NudgeView }) {
   );
 }
 
+// Puts a nudge back among the new ones, and says so when that fails.
+async function undo(id: string) {
+  try {
+    await setNudgeStatus(id, "new");
+  } catch {
+    toast.error("Couldn't undo that. Try again.");
+  }
+}
+
 export function UndoButton({ id }: { id: string }) {
   const [pending, start] = useTransition();
   return (
-    <Button variant="ghost" size="xs" disabled={pending} onClick={() => start(() => setNudgeStatus(id, "new"))}>
+    <Button variant="ghost" size="xs" disabled={pending} onClick={() => start(() => undo(id))}>
       <RotateCcw />
       Undo
     </Button>

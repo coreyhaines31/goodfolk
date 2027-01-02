@@ -145,7 +145,7 @@ export default async function BoostPage() {
                     {s.text?.replace(/\s+/g, " ") || `Your ${networks[s.network as Network].label} post`}
                   </a>
                   <span className="shrink-0 text-xs text-muted-foreground">
-                    {s._count.boostNudges ? `${s._count.boostNudges} ${s._count.boostNudges === 1 ? "teammate" : "teammates"} nudged` : "No one to nudge"} ·{" "}
+                    {s._count.boostNudges ? `${s._count.boostNudges} ${s._count.boostNudges === 1 ? "teammate" : "teammates"} nudged` : "No teammates nudged"} ·{" "}
                     {timeAgo(s.createdAt)}
                   </span>
                 </div>

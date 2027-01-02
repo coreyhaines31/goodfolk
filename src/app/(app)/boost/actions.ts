@@ -9,7 +9,7 @@ import { db } from "@/lib/db";
 // puts it back. Nudges are private: only the person nudged, in this workspace, can change theirs.
 export async function setNudgeStatus(id: string, status: "new" | "done" | "dismissed") {
   const { user, organizationId } = await getMember();
-  z.enum(["new", "done", "dismissed"]).parse(status);
+  z.object({ id: z.string().min(1).max(64), status: z.enum(["new", "done", "dismissed"]) }).parse({ id, status });
   await db.boostNudge.updateMany({ where: { id, organizationId, userId: user.id }, data: { status } });
   revalidatePath("/boost");
 }
