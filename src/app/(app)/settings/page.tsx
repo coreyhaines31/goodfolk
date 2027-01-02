@@ -5,6 +5,7 @@ import { discoverProviders } from "@/lib/discover/provider";
 import { generatorLabel } from "@/lib/ideas/generator";
 import { getWorkspaceSettings } from "@/lib/settings";
 import { HiddenAuthors, MessagingForm, NicheForm } from "./settings-forms";
+import { BoostSettingsSection } from "../boost/settings-section";
 
 // Workspace settings, admins only: the company messaging behind everyone's ideas, and the niche
 // Discover searches.
@@ -42,6 +43,7 @@ export default async function SettingsPage() {
           example={providers.some((p) => p.example)}
         />
         {hidden.length > 0 && <HiddenAuthors authors={hidden} />}
+        <BoostSettingsSection organizationId={organizationId} />
       </PageBody>
     </>
   );

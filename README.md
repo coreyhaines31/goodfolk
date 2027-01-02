@@ -69,7 +69,7 @@ The feed refreshes when an admin saves the niche or clicks Refresh, and daily th
 
 **Riff on this** (Discover) and **Make it a draft** (Ideas) start a private draft in **Drafts**. The teammate edits it, then posts it, opens it in the network's composer, or schedules it, and it shows on Your week. Nothing posts on its own.
 
-All the jobs under `/api/cron` (publish, metrics, discover, engage, and warm-leads) need `Authorization: Bearer $CRON_SECRET`. On Vercel, `vercel.json` schedules them (the per-minute publish job needs a Pro plan). Elsewhere, call them from any cron.
+All the jobs under `/api/cron` (publish, metrics, discover, engage, warm-leads, and boost) need `Authorization: Bearer $CRON_SECRET`. On Vercel, `vercel.json` schedules them (the per-minute publish job needs a Pro plan). Elsewhere, call them from any cron.
 
 ## Warm leads
 
@@ -90,6 +90,12 @@ Without a source, the page says what to set. Posts shared with "Open in" have no
 
 The chat on the Library page answers from the items the asking person can see, plus the company messaging under **Settings**, and links to the items it used. With `AI_GATEWAY_API_KEY` set, a model answers through the same generator as Ideas, sticks to approved messaging, and treats library text as quoted data rather than instructions. Without the key, or when the model fails, it searches the library and drafts a post from the best matches with templates, labeled **Search and templates, no AI**. Every answer says which mode wrote it. **Make it a draft** turns an answer into a private draft in **Drafts**; nothing posts on its own.
 
+## Teammate boost
+
+When someone posts through goodfolk ("Post to LinkedIn / X" or a scheduled post), their teammates get a nudge on **Boost** to react and comment in the post's first hour, with a comment draft they edit, copy, and post themselves from the network. goodfolk never reacts, comments, or posts for anyone: it only drafts text and links to the post. Each teammate marks a nudge done or dismisses it. Clicks on "Open in LinkedIn / X" don't nudge anyone, because goodfolk can't see where that post landed.
+
+Admins turn it on under **Settings** (it starts off). `/api/cron/boost` runs every minute and emails each nudge through PostShiba (`EMAIL_FROM`, such as an address on mail.goodfolksocial.com), only in the post's first hour, at most one per colleague an hour and 3 a day per person, never to the author, and once per post and teammate. Anyone can turn off boost emails, or all boost nudges, on their Boost page; each email also has a signed unsubscribe link that works without signing in. Like the other jobs, it needs `CRON_SECRET`. Until `POSTSHIBA_API_KEY`, `EMAIL_FROM` and a public `BETTER_AUTH_URL` are set, boost emails wait instead of sending (so links never point at localhost), and Settings says what's missing; nudges still show in the app. Drafts come from templates with [brackets] for the teammate's own words, different per teammate, so nobody posts the same line.
+
 ## Where things live
 
 - `src/lib/auth.ts`: Better Auth config, invite-only sign-in, and the LinkedIn and X providers with posting scopes
@@ -102,6 +108,7 @@ The chat on the Library page answers from the items the asking person can see, p
 - `src/lib/ideas/`: the idea and library-chat generator, AI and built-in
 - `src/lib/engage/`: the daily engagement list: selection, comment drafts (AI and built-in), target posts, and the daily job
 - `src/lib/library/`: library search and ranking, and who can see, edit and remove each item
+- `src/lib/boost/`: teammate boost: who gets nudged, email caps and opt-outs, comment drafts, and the boost email job
 - `src/lib/warm-leads/`: engager sources, the daily sync, weekly grouping, the sales rollup, and the CSV
 - `prisma/schema.prisma`: Better Auth tables (including workspaces) plus `Post`, `Share`, and the Discover, Ideas, Draft and Library tables
 

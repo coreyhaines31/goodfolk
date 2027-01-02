@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { refreshAllDiscover } from "@/lib/discover/refresh";
 import { refreshAllEngage } from "@/lib/engage/list";
 import { publishDueShares } from "@/lib/jobs/publish-due";
+import { sendBoostEmails } from "@/lib/boost/nudges";
 import { syncMetrics } from "@/lib/jobs/sync-metrics";
 import { syncWarmLeads } from "@/lib/warm-leads/sync";
 
@@ -11,6 +12,7 @@ import { syncWarmLeads } from "@/lib/warm-leads/sync";
 //   /api/cron/publish  every minute: posts scheduled shares that are due
 //   /api/cron/metrics  daily: reads post numbers and follower counts back from X and LinkedIn
 //   /api/cron/discover daily: refreshes each workspace's Discover feed from its niche
+//   /api/cron/boost    every minute: emails teammates about colleagues' new posts (teammate boost)
 //   /api/cron/engage   daily at 10:05 UTC, just after the list rolls over: prepares each person's engagement list for the day
 //   /api/cron/warm-leads daily: reads who liked, commented on or reposted teammates' recent posts
 // The longest a job may run on Vercel Hobby and Pro with fluid compute. The warm-leads job stops
@@ -22,6 +24,7 @@ const jobs = {
   metrics: syncMetrics,
   discover: refreshAllDiscover,
   engage: refreshAllEngage,
+  boost: sendBoostEmails,
   "warm-leads": () => syncWarmLeads(),
 };
 
