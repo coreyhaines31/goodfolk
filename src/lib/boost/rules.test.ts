@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { boostRecipients, commentDraft, draftCount, emailDecision, firstHourLeft, greeting, MAX_EMAILS_PER_DAY, publicAppUrl, quoteFrom, stillAllowed } from "./rules.ts";
+import { boostRecipients, commentDraft, draftCount, emailDecision, firstHourLeft, greeting, inFirstHour, MAX_EMAILS_PER_DAY, publicAppUrl, quoteFrom, sendBudgetMs, stillAllowed } from "./rules.ts";
 import { readUnsubscribeToken, unsubscribeToken } from "./token.ts";
 
 test("recipients leave out the author, people who turned nudges off, and anyone already nudged", () => {
@@ -70,6 +70,27 @@ test("the check right before sending stops for the same reasons as the claim", (
   assert.equal(stillAllowed({ ...ok, status: "dismissed" }), "handled");
   assert.equal(stillAllowed({ ...ok, onTeam: false }), "left");
   assert.equal(stillAllowed({ ...ok, boostOn: false, emailsOn: false }), "off");
+});
+
+test("the first-hour check right before sending uses the same boundary as the claim", () => {
+  assert.equal(inFirstHour(posted, new Date("2027-01-02T11:00:00Z")), true);
+  assert.equal(inFirstHour(posted, new Date("2027-01-02T11:00:00.001Z")), false);
+});
+
+test("a send always stops before its locks can be released", () => {
+  const limits = { txTimeoutMs: 30_000, safetyMs: 5_000, sendTimeoutMs: 15_000, minMs: 2_000 };
+  // No lock wait: the full send timeout fits.
+  assert.equal(sendBudgetMs({ ...limits, txStartedAt: 0, now: 100 }), 15_000);
+  // Both 5s lock waits used up: 30 - 5 - 10.5 = 14.5s left, under the send timeout.
+  assert.equal(sendBudgetMs({ ...limits, txStartedAt: 0, now: 10_500 }), 14_500);
+  // The request's deadline never passes the point `safetyMs` before the transaction expires.
+  for (const now of [0, 5_000, 12_000, 20_000, 22_999]) {
+    const budget = sendBudgetMs({ ...limits, txStartedAt: 0, now });
+    assert.ok(budget === 0 || now + budget <= 30_000 - 5_000, String(now));
+  }
+  // Too little left: don't send.
+  assert.equal(sendBudgetMs({ ...limits, txStartedAt: 0, now: 23_500 }), 0);
+  assert.equal(sendBudgetMs({ ...limits, txStartedAt: 0, now: 40_000 }), 0);
 });
 
 test("first hour countdown", () => {

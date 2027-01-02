@@ -67,7 +67,7 @@ export function emailDecision({
 }): "send" | EmailSkip {
   const allowed = stillAllowed({ boostOn, onTeam, status, emailsOn, nudgesOn });
   if (allowed !== "send") return allowed;
-  if (now.getTime() - createdAt.getTime() > EMAIL_WINDOW_MS) return "too_late";
+  if (!inFirstHour(createdAt, now)) return "too_late";
   if (sentLastDay >= MAX_EMAILS_PER_DAY || sentSameAuthorRecently) return "capped";
   return "send";
 }
@@ -102,6 +102,19 @@ export function publicAppUrl(raw: string | undefined) {
 export function greeting(name: string | null | undefined) {
   const first = name?.trim().split(/\s+/)[0];
   return first ? `Hi ${first},` : "Hi,";
+}
+
+// Whether a nudge is still inside its post's first hour, when emails may go out.
+export function inFirstHour(createdAt: Date, now: Date) {
+  return now.getTime() - createdAt.getTime() <= EMAIL_WINDOW_MS;
+}
+
+// How long the boost job may let a PostShiba request run, in ms, so the request is always stopped
+// `safetyMs` before the transaction holding the recipient's lock can time out and release it.
+// Capped at `sendTimeoutMs`; 0 when less than `minMs` is left, and then it doesn't send at all.
+export function sendBudgetMs({ txStartedAt, now, txTimeoutMs, safetyMs, sendTimeoutMs, minMs }: { txStartedAt: number; now: number; txTimeoutMs: number; safetyMs: number; sendTimeoutMs: number; minMs: number }) {
+  const left = txStartedAt + txTimeoutMs - safetyMs - now;
+  return left < minMs ? 0 : Math.min(sendTimeoutMs, left);
 }
 
 // Minutes left in the post's first hour, or 0 once it's over.

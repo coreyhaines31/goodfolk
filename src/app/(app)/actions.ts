@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { z } from "zod";
 import { auth, getMember, requireAdmin } from "@/lib/auth";
+import { lockRecipient, withBoostLock } from "@/lib/boost/nudges";
 import { db } from "@/lib/db";
 import type { Network } from "@/lib/networks";
 import { publishShare } from "@/lib/publish";
@@ -135,7 +136,11 @@ export async function removeMember(userId: string): Promise<{ ok: boolean; messa
   const member = await db.member.findUnique({ where: { organizationId_userId: { organizationId: me.organizationId, userId } } });
   if (!member) return { ok: false, message: "That person isn't on this team." };
   if (member.role === "owner" && me.role !== "owner") return { ok: false, message: "Only an owner can remove an owner." };
-  await db.member.delete({ where: { id: member.id } });
+  // Under their teammate-boost lock, so a boost email about to go out to them sees the removal.
+  await withBoostLock(
+    (tx) => lockRecipient(tx, userId),
+    (tx) => tx.member.delete({ where: { id: member.id } }),
+  );
   revalidatePath("/team");
   return { ok: true, message: "Removed from the team." };
 }

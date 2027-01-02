@@ -3,14 +3,15 @@ import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { networks, type Network } from "@/lib/networks";
-import { boostRecipients, commentDraft, EMAIL_WINDOW_MS, emailDecision, greeting, publicAppUrl, SAME_AUTHOR_GAP_MS, stillAllowed } from "./rules";
+import { boostRecipients, commentDraft, EMAIL_WINDOW_MS, emailDecision, greeting, inFirstHour, publicAppUrl, SAME_AUTHOR_GAP_MS, sendBudgetMs, stillAllowed } from "./rules";
 import { readUnsubscribeToken, unsubscribeToken } from "./token";
 
 // Locks that keep boost emails in step with the choices that stop them. Each is a Postgres
 // advisory lock held until its transaction ends.
 // - The recipient's lock: the boost job holds it from its last check of a nudge until the email's
-//   result is recorded, and every change to that person's boost preferences or nudge statuses
-//   takes it too, so an unsubscribe or dismissal either lands before the check or waits for the send.
+//   result is recorded, and every change to that person's boost preferences, nudge statuses or
+//   membership takes it too, so an unsubscribe, dismissal or removal either lands before the check
+//   or waits for the send.
 // - The workspace switch lock: sends hold it shared and the admin switch takes it exclusively, so
 //   turning boost off waits for emails already going out, and none starts after it.
 export async function lockRecipient(tx: Prisma.TransactionClient, userId: string) {
@@ -23,10 +24,32 @@ export async function lockSwitch(tx: Prisma.TransactionClient, organizationId: s
   else await tx.$queryRaw`SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))) AS locked`;
 }
 
-// A PostShiba request gives up after SEND_TIMEOUT_MS, and transactions that hold or wait for these
-// locks may run past it.
-const SEND_TIMEOUT_MS = 15_000;
-export const LOCKED_TX = { timeout: 30_000, maxWait: 10_000 };
+// How long a lock may be waited for in this transaction. Past it, Postgres raises an error and
+// the transaction rolls back without doing anything.
+async function boundLockWaits(tx: Prisma.TransactionClient, ms: number) {
+  await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = ${Math.floor(ms)}`);
+}
+
+// The boost job's transactions wait at most 5s for each lock and expire after 30s. A send waits
+// for two locks (10s), so about 15s is left for the PostShiba request, which sendBudgetMs stops 5s
+// before the transaction can expire and release the locks. A nudge the job couldn't lock in time
+// stays waiting for the next run.
+const JOB_TX = { timeout: 30_000, maxWait: 10_000 };
+const JOB_LOCK_WAIT_MS = 5_000;
+const SEND = { txTimeoutMs: JOB_TX.timeout, safetyMs: 5_000, sendTimeoutMs: 15_000, minMs: 2_000 };
+
+// Changes that take these locks (preferences, unsubscribe, nudge status, removal, the switch) may
+// wait out a whole send transaction, so they wait up to 35s for a lock and expire after 45s.
+const WRITER_TX = { timeout: 45_000, maxWait: 10_000 };
+
+// Runs `fn` in a transaction that first takes `lock`, for the writers above.
+export function withBoostLock<T>(lock: (tx: Prisma.TransactionClient) => Promise<void>, fn: (tx: Prisma.TransactionClient) => Promise<T>) {
+  return db.$transaction(async (tx) => {
+    await boundLockWaits(tx, 35_000);
+    await lock(tx);
+    return fn(tx);
+  }, WRITER_TX);
+}
 
 // Teammate boost: when someone publishes, their teammates get a nudge in the app (and an email
 // from the boost job) to react and comment in the first hour, with a comment draft they edit and
@@ -146,11 +169,12 @@ export async function sendBoostEmails() {
     },
   });
 
-  const counts = { late, sent: 0, failed: 0, skipped: 0 };
+  const counts = { late, sent: 0, failed: 0, unconfirmed: 0, skipped: 0 };
   for (const nudge of pending) {
     let decision: string | null;
     try {
       decision = await db.$transaction(async (tx) => {
+        await boundLockWaits(tx, JOB_LOCK_WAIT_MS);
         await lockRecipient(tx, nudge.userId);
         // Read after the lock: a run that held it has committed its claims by now.
         const now = new Date();
@@ -182,7 +206,7 @@ export async function sendBoostEmails() {
           data: d === "send" ? { emailStatus: "sending", emailedAt: now } : { emailStatus: d },
         });
         return count ? d : null;
-      }, LOCKED_TX);
+      }, JOB_TX);
     } catch (err) {
       // One nudge failing doesn't stop the rest; it stays waiting for the next run.
       console.error("Couldn't process boost nudge", nudge.id, err);
@@ -196,10 +220,14 @@ export async function sendBoostEmails() {
 
     const author = nudge.share.user.name;
     const label = networks[nudge.share.network as Network]?.label ?? nudge.share.network;
+    // Set once the PostShiba request starts: before that, nothing went out.
+    let sendStarted = false;
     try {
       // Check again, and send, under the recipient's lock and the switch's shared lock: anything
       // that would stop this email either committed before this check or waits until it's sent.
       const outcome = await db.$transaction(async (tx) => {
+        const txStartedAt = Date.now();
+        await boundLockWaits(tx, JOB_LOCK_WAIT_MS);
         await lockRecipient(tx, nudge.userId);
         await lockSwitch(tx, nudge.organizationId, true);
         const who = { organizationId_userId: { organizationId: nudge.organizationId, userId: nudge.userId } };
@@ -215,11 +243,15 @@ export async function sendBoostEmails() {
           emailsOn: pref?.emails ?? true,
           nudgesOn: pref?.nudges ?? true,
         });
-        if (allowed !== "send") {
+        const stop = allowed !== "send" ? allowed : !inFirstHour(nudge.createdAt, new Date()) ? "too_late" : null;
+        if (stop) {
           // Not sent, so it no longer counts against the caps.
-          await tx.boostNudge.update({ where: { id: nudge.id }, data: { emailStatus: allowed, emailedAt: null } });
-          return allowed;
+          await tx.boostNudge.update({ where: { id: nudge.id }, data: { emailStatus: stop, emailedAt: null } });
+          return stop;
         }
+        const budget = sendBudgetMs({ ...SEND, txStartedAt, now: Date.now() });
+        if (!budget) throw new Error("Too little time left in the transaction to send");
+        sendStarted = true;
         try {
           await sendEmail({
             to: nudge.user.email,
@@ -233,23 +265,36 @@ export async function sendBoostEmails() {
               `All your teammates' new posts:\n${base}/boost\n\n` +
               `--\nYou get this because teammate boost is on in ${nudge.organization.name}'s goodfolk. At most a few a day.\n` +
               `Stop these emails: ${optOutUrl(base, nudge.organizationId, nudge.userId)}\n`,
-            signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+            signal: AbortSignal.timeout(budget),
           });
         } catch (err) {
+          // A request we gave up on may still have been delivered: leave it "sending", which counts
+          // against the caps and is never sent again.
+          if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
+            console.error("Boost email timed out; it may have gone out", nudge.id);
+            return "unconfirmed";
+          }
           console.error("Boost email failed", nudge.id, err);
           await tx.boostNudge.update({ where: { id: nudge.id }, data: { emailStatus: "failed" } });
           return "failed";
         }
         await tx.boostNudge.update({ where: { id: nudge.id }, data: { emailStatus: "sent" } });
         return "sent";
-      }, LOCKED_TX);
+      }, JOB_TX);
       if (outcome === "sent") counts.sent++;
       else if (outcome === "failed") counts.failed++;
+      else if (outcome === "unconfirmed") counts.unconfirmed++;
       else if (outcome) counts.skipped++;
     } catch (err) {
-      // The claim stays "sending": counted against the caps and never sent again, whether or not
-      // the email went out before this failed.
       console.error("Couldn't finish boost email", nudge.id, err);
+      // Nothing went out (a lock wasn't free in time, or too little time was left): put the claim
+      // back so the next run tries again. Once the request started, it stays "sending": counted
+      // against the caps and never sent again.
+      if (!sendStarted) {
+        await db.boostNudge
+          .updateMany({ where: { id: nudge.id, emailStatus: "sending" }, data: { emailStatus: null, emailedAt: null } })
+          .catch((e) => console.error("Couldn't release boost claim", nudge.id, e));
+      }
     }
   }
   return { pending: pending.length, ...counts };
