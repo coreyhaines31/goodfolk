@@ -67,7 +67,7 @@ The feed refreshes when an admin saves the niche or clicks Refresh, and daily th
 
 **Riff on this** (Discover) and **Make it a draft** (Ideas) start a private draft in **Drafts**. The teammate edits it, then posts it, opens it in the network's composer, or schedules it, and it shows on Your week. Nothing posts on its own.
 
-All three jobs need `Authorization: Bearer $CRON_SECRET`. On Vercel, `vercel.json` schedules them (the per-minute publish job needs a Pro plan). Elsewhere, call them from any cron.
+All the jobs under `/api/cron` (publish, metrics, discover, and warm-leads below) need `Authorization: Bearer $CRON_SECRET`. On Vercel, `vercel.json` schedules them (the per-minute publish job needs a Pro plan). Elsewhere, call them from any cron.
 
 ## Warm leads
 
