@@ -75,6 +75,12 @@ All three jobs need `Authorization: Bearer $CRON_SECRET`. On Vercel, `vercel.jso
 
 The chat on the Library page answers from the items the asking person can see, plus the company messaging under **Settings**, and links to the items it used. With `AI_GATEWAY_API_KEY` set, a model answers through the same generator as Ideas, sticks to approved messaging, and treats library text as quoted data rather than instructions. Without the key, or when the model fails, it searches the library and drafts a post from the best matches with templates, labeled **Search and templates, no AI**. Every answer says which mode wrote it. **Make it a draft** turns an answer into a private draft in **Drafts**; nothing posts on its own.
 
+## Teammate boost
+
+When someone posts through goodfolk ("Post to LinkedIn / X" or a scheduled post), their teammates get a nudge on **Boost** to react and comment in the post's first hour, with a comment draft they edit, copy, and post themselves from the network. goodfolk never reacts, comments, or posts for anyone: it only drafts text and links to the post. Each teammate marks a nudge done or dismisses it. Clicks on "Open in LinkedIn / X" don't nudge anyone, because goodfolk can't see where that post landed.
+
+Admins turn it on under **Settings** (it starts off). `/api/cron/boost` runs every minute and emails each nudge through PostShiba (`EMAIL_FROM`, such as an address on mail.goodfolksocial.com), only in the post's first hour, at most one per colleague an hour and 3 a day per person, never to the author, and once per post and teammate. Anyone can turn off boost emails, or all boost nudges, on their Boost page; each email also has a signed unsubscribe link that works without signing in. Like the other jobs, it needs `CRON_SECRET`; without `POSTSHIBA_API_KEY`, emails print to the server log and Settings says what's missing. Drafts come from templates with [brackets] for the teammate's own words, different per teammate, so nobody posts the same line.
+
 ## Where things live
 
 - `src/lib/auth.ts`: Better Auth config, invite-only sign-in, and the LinkedIn and X providers with posting scopes
@@ -86,6 +92,7 @@ The chat on the Library page answers from the items the asking person can see, p
 - `src/lib/discover/`: Discover providers, breakout scoring, and the refresh job
 - `src/lib/ideas/`: the idea and library-chat generator, AI and built-in
 - `src/lib/library/`: library search and ranking, and who can see, edit and remove each item
+- `src/lib/boost/`: teammate boost: who gets nudged, email caps and opt-outs, comment drafts, and the boost email job
 - `prisma/schema.prisma`: Better Auth tables (including workspaces) plus `Post`, `Share`, and the Discover, Ideas, Draft and Library tables
 
 ## License
