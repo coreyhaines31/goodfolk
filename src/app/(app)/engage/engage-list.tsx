@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
+import { COMMENT_MAX } from "@/lib/engage/comment";
 import { initials } from "@/lib/format";
 import { networks, type Network } from "@/lib/networks";
 import { cn } from "@/lib/utils";
@@ -19,7 +20,8 @@ type Status = "open" | "done" | "skipped";
 export type Item = {
   id: string;
   network: Network;
-  url: string;
+  // Null for example posts and for links that aren't https on the post's own network.
+  url: string | null;
   authorName: string;
   authorHandle: string | null;
   text: string;
@@ -31,17 +33,20 @@ export type Item = {
   example: boolean;
 };
 
-export function EngageList({ items }: { items: Item[] }) {
+export function EngageList({ items, writer }: { items: Item[]; writer: string }) {
   const handled = items.filter((i) => i.status !== "open").length;
   return (
     <>
       <Progress value={(handled / items.length) * 100} aria-label="Today's progress">
-        <span className="text-sm">
-          <span className="font-bold tabular-nums">
-            {handled} of {items.length}
-          </span>{" "}
-          handled today
-        </span>
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          <span className="text-sm">
+            <span className="font-bold tabular-nums">
+              {handled} of {items.length}
+            </span>{" "}
+            handled today
+          </span>
+          <Badge variant="outline">Comments by {writer}</Badge>
+        </div>
       </Progress>
       {items.map((item) => (
         <EngageCard key={item.id} item={item} />
@@ -59,22 +64,30 @@ function EngageCard({ item }: { item: Item }) {
   const xCount = item.network === "twitter" ? [...comment].length : null;
   const hasPlaceholders = /\[[^\]]{3,}\]/.test(comment);
 
+  // Saves the comment if it changed. False when the server refused it, with a toast saying why.
   const save = async () => {
-    if (comment === saved || !comment.trim()) return;
-    await saveComment(item.id, comment);
+    if (comment === saved || !comment.trim()) return true;
+    const result = await saveComment(item.id, comment);
+    if (!result.ok) {
+      toast.error(result.error);
+      return false;
+    }
     setSaved(comment);
+    return true;
   };
 
-  function copy() {
-    // Open the post during the click so popup blockers allow it.
-    if (!item.example) window.open(item.url, "_blank", "noopener");
+  // Copy first, while this page still has focus (the clipboard needs it), then open the post.
+  // The click's user activation still allows the new tab right after the copy.
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(comment);
+    } catch {
+      toast.error("Couldn't copy. Select the text and copy it yourself.");
+      return;
+    }
+    if (item.url) window.open(item.url, "_blank", "noopener");
+    toast.success(item.url ? `Copied. Paste it under the post on ${label}, then mark it done.` : "Copied");
     start(async () => {
-      try {
-        await navigator.clipboard.writeText(comment);
-        toast.success(item.example ? "Copied" : `Copied. Paste it under the post on ${label}, then mark it done.`);
-      } catch {
-        toast.error("Couldn't copy. Select the text and copy it yourself.");
-      }
       await save();
     });
   }
@@ -142,10 +155,26 @@ function EngageCard({ item }: { item: Item }) {
           <label htmlFor={`comment-${item.id}`} className="text-xs font-bold">
             Your comment
           </label>
-          <Textarea id={`comment-${item.id}`} value={comment} onChange={(e) => setComment(e.target.value)} onBlur={() => start(save)} className="min-h-20" />
+          <Textarea
+            id={`comment-${item.id}`}
+            value={comment}
+            maxLength={COMMENT_MAX}
+            onChange={(e) => setComment(e.target.value)}
+            onBlur={() =>
+              start(async () => {
+                await save();
+              })
+            }
+            className="min-h-20"
+          />
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
             {hasPlaceholders && <span className="text-caution-text">Fill in the [brackets] with your own words.</span>}
             {xCount !== null && <span className={cn("tabular-nums", xCount > 280 && "text-destructive")}>{xCount}/280</span>}
+            {xCount === null && comment.length > COMMENT_MAX - 300 && (
+              <span className="tabular-nums">
+                {comment.length}/{COMMENT_MAX}
+              </span>
+            )}
             {comment !== item.draft && (
               <button type="button" className="inline-flex items-center gap-1 underline-offset-4 hover:underline" onClick={() => setComment(item.draft)}>
                 <RotateCcw className="size-3" />
@@ -158,6 +187,8 @@ function EngageCard({ item }: { item: Item }) {
       <CardFooter className="flex-wrap justify-between gap-2">
         {item.example ? (
           <span className="text-xs text-muted-foreground">Example post, not a real one</span>
+        ) : !item.url ? (
+          <span className="text-xs text-muted-foreground">No safe link to this post</span>
         ) : (
           <a href={item.url} target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-xs font-medium underline-offset-4 hover:underline">
             Open on {label}
@@ -171,12 +202,18 @@ function EngageCard({ item }: { item: Item }) {
           </Button>
           <Button size="sm" variant="outline" disabled={pending || !comment.trim()} onClick={copy}>
             <Copy />
-            {item.example ? "Copy" : "Copy and open post"}
+            {item.url ? "Copy and open post" : "Copy"}
           </Button>
-          <Button size="sm" variant="go" disabled={pending} onClick={() => start(async () => {
-            await save();
-            await setItemStatus(item.id, "done");
-          })}>
+          <Button
+            size="sm"
+            variant="go"
+            disabled={pending}
+            onClick={() =>
+              start(async () => {
+                if (await save()) await setItemStatus(item.id, "done");
+              })
+            }
+          >
             <Check />
             I posted it
           </Button>
