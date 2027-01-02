@@ -4,9 +4,10 @@ import { engagementTime, inRange, type EngagementKind, type EngagementRecord } f
 import { weekEnd } from "./week";
 
 // Every read is scoped to one workspace. Pass userId to limit it to that teammate's own posts:
-// members only ever see engagers on their own posts; admins see the whole team.
+// members only ever see engagers on their own posts; admins see the whole team. Drafts are
+// private, so a post made from one is titled by its draft only for its author (viewerId).
 
-export async function loadWeek(organizationId: string, start: Date, userId?: string): Promise<EngagementRecord[]> {
+export async function loadWeek(organizationId: string, start: Date, viewerId: string, userId?: string): Promise<EngagementRecord[]> {
   const end = weekEnd(start);
   const rows = await db.engagement.findMany({
     where: {
@@ -47,7 +48,7 @@ export async function loadWeek(organizationId: string, start: Date, userId?: str
         teammateId: s.userId,
         teammateName: s.user.name,
         shareId: s.id,
-        postTitle: s.post?.title ?? s.draft?.title ?? (s.text ? s.text.slice(0, 80) : "Untitled post"),
+        postTitle: s.post?.title ?? (s.userId === viewerId ? (s.draft?.title ?? s.text?.slice(0, 80)) : null) ?? "Own post",
         postUrl: s.externalUrl,
       };
     })

@@ -94,7 +94,9 @@ export type EngagerRollup = {
 // One row per engager across the whole team: how often they engaged, how, with whom, and when.
 // Warmest first: most engagements, then most teammates, then most recent.
 export function rollupEngagers(records: EngagementRecord[]): EngagerRollup[] {
-  const rows = new Map<string, EngagerRollup & { shareIds: Set<string>; latest: number }>();
+  const rows = new Map<string, EngagerRollup & { shareIds: Set<string> }>();
+  // The time of each engager's newest record, whose name and headline are the freshest.
+  const latest = new Map<string, number>();
   for (const r of records) {
     let row = rows.get(r.engagerKey);
     if (!row) {
@@ -112,7 +114,6 @@ export function rollupEngagers(records: EngagementRecord[]): EngagerRollup[] {
         firstSeen: r.at,
         lastSeen: r.at,
         shareIds: new Set(),
-        latest: -Infinity,
       };
       rows.set(r.engagerKey, row);
     }
@@ -121,9 +122,8 @@ export function rollupEngagers(records: EngagementRecord[]): EngagerRollup[] {
     row.shareIds.add(r.shareId);
     if (r.at < row.firstSeen) row.firstSeen = r.at;
     if (r.at > row.lastSeen) row.lastSeen = r.at;
-    // The most recent record has the freshest name and headline.
-    if (r.at.getTime() >= row.latest) {
-      row.latest = r.at.getTime();
+    if (r.at.getTime() >= (latest.get(r.engagerKey) ?? -Infinity)) {
+      latest.set(r.engagerKey, r.at.getTime());
       row.name = r.engagerName;
       row.handle = r.engagerHandle ?? row.handle;
       row.url = r.engagerUrl ?? row.url;
@@ -134,7 +134,7 @@ export function rollupEngagers(records: EngagementRecord[]): EngagerRollup[] {
     else row.teammates.push({ id: r.teammateId, name: r.teammateName, count: 1 });
   }
   return [...rows.values()]
-    .map(({ shareIds, latest: _latest, ...row }) => ({
+    .map(({ shareIds, ...row }) => ({
       ...row,
       posts: shareIds.size,
       teammates: row.teammates.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),

@@ -93,7 +93,7 @@ export const xEngagers: EngagerSource = {
         if (err instanceof XError && (err.status === 401 || err.status === 403)) notes.push("Likes need X reconnected on Connections.");
         else failures.push(`likes: ${(err as Error).message}`);
       }
-    } else {
+    } else if (xOAuthConfigured()) {
       notes.push(account ? "Likes need X reconnected on Connections." : "Likes need X connected on Connections.");
     }
 
