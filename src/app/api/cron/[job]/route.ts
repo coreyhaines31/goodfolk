@@ -4,6 +4,7 @@ import { refreshAllDiscover } from "@/lib/discover/refresh";
 import { refreshAllEngage } from "@/lib/engage/list";
 import { publishDueShares } from "@/lib/jobs/publish-due";
 import { syncMetrics } from "@/lib/jobs/sync-metrics";
+import { syncWarmLeads } from "@/lib/warm-leads/sync";
 
 // Background jobs, called by a scheduler with `Authorization: Bearer $CRON_SECRET` (Vercel Cron
 // sends this header; elsewhere use any cron that can make an HTTP request).
@@ -11,15 +12,18 @@ import { syncMetrics } from "@/lib/jobs/sync-metrics";
 //   /api/cron/metrics  daily: reads post numbers and follower counts back from X and LinkedIn
 //   /api/cron/discover daily: refreshes each workspace's Discover feed from its niche
 //   /api/cron/engage   daily at 10:05 UTC, just after the list rolls over: prepares each person's engagement list for the day
+//   /api/cron/warm-leads daily: reads who liked, commented on or reposted teammates' recent posts
+// The longest a job may run on Vercel Hobby and Pro with fluid compute. The warm-leads job stops
+// itself a minute earlier (see its time budget).
+export const maxDuration = 300;
+
 const jobs = {
   publish: publishDueShares,
   metrics: syncMetrics,
   discover: refreshAllDiscover,
   engage: refreshAllEngage,
+  "warm-leads": () => syncWarmLeads(),
 };
-
-// The daily jobs can run for minutes (engage budgets 230 seconds for AI drafts).
-export const maxDuration = 300;
 
 export async function GET(request: NextRequest, ctx: RouteContext<"/api/cron/[job]">) {
   const secret = process.env.CRON_SECRET;

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BookMarked, CalendarDays, ChartNoAxesColumn, Check, ChevronsUpDown, Compass, Lightbulb, Link2, LogOut, Medal, MessageSquareReply, Monitor, Moon, Newspaper, NotebookPen, PenSquare, Plus, Settings2, Sun, Trophy, Users } from "lucide-react";
+import { BookMarked, CalendarDays, ChartNoAxesColumn, Check, ChevronsUpDown, Compass, Lightbulb, Link2, LogOut, Medal, MessageSquareReply, Monitor, Moon, Newspaper, NotebookPen, PenSquare, Plus, Settings2, Sun, Trophy, Users, Flame } from "lucide-react";
 import { useTheme } from "next-themes";
 import { Logo } from "@/components/logo";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -48,6 +48,7 @@ const shareNav = [
   { href: "/plan", label: "Your week", icon: CalendarDays },
   { href: "/leaderboard", label: "Leaderboard", icon: Trophy },
   { href: "/analytics", label: "Analytics", icon: ChartNoAxesColumn },
+  { href: "/warm-leads", label: "Warm leads", icon: Flame },
   { href: "/connections", label: "Connections", icon: Link2 },
 ];
 const adminNav = [

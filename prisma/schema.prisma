@@ -115,6 +115,9 @@ model Organization {
   libraryItems      LibraryItem[]
   engageTargets     EngageTarget[]
   engageItems       EngageItem[]
+  engagements       Engagement[]
+  engagerSyncs      EngagerSync[]
+  engagerTexts      EngagerText[]
 
   @@map("organization")
 }
@@ -201,6 +204,10 @@ model Share {
   metricsAt      DateTime?
   createdAt      DateTime      @default(now())
   libraryItems   LibraryItem[]
+  engagements    Engagement[]
+  engagerSync    EngagerSync?
+  // Replies, comments and quotes on this post (warm leads).
+  engagerTexts   EngagerText[]
 
   @@index([postId])
   @@index([organizationId, createdAt])
@@ -550,4 +557,82 @@ model EngageItem {
   @@unique([organizationId, userId, day, postKey])
   @@index([organizationId, userId, day])
   @@index([organizationId, day])
+}
+// ---------- Warm leads ----------
+
+// Someone who liked or reposted a post goodfolk published for a teammate, read back from the
+// network by the daily warm-leads job. Read-only: goodfolk never reacts, replies or messages
+// anyone. One row per person, kind and post; the teammate is the share's author. Replies, comments
+// and quotes each have their own date, so they live in EngagerText, one row apiece. (Rows
+// with kind "comment", or a repost with text, come from before that split.)
+model Engagement {
+  id              String       @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  shareId         String
+  share           Share        @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  network         String
+  // The engager source that found it ("x" | "linkedin").
+  source          String
+  kind            String // "like" | "comment" | "repost"
+  // Stable per person on one network: "twitter:<user id>" or "linkedin:/in/<profile>".
+  engagerKey      String
+  engagerName     String
+  engagerHandle   String?
+  engagerUrl      String?
+  engagerHeadline String?
+  // The reply, comment or quote, when there is one.
+  commentText     String?
+  // When the network says it happened. X doesn't date likes or reposts, so those are null and
+  // the report uses firstSeenAt.
+  engagedAt       DateTime?
+  firstSeenAt     DateTime     @default(now())
+  lastSeenAt      DateTime     @default(now())
+
+  @@unique([shareId, kind, engagerKey])
+  @@index([organizationId, engagedAt])
+  @@index([organizationId, firstSeenAt])
+}
+
+// The last time the warm-leads job read engagers for one post: what it could read, and what failed.
+model EngagerSync {
+  shareId        String       @id
+  share          Share        @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  source         String
+  syncedAt       DateTime
+  // What this read covered or missed, such as "Likes need X reconnected".
+  note           String?
+  error          String?
+
+  @@index([organizationId, syncedAt])
+}
+
+// One reply, comment or quote someone wrote on a teammate's post, kept individually so each keeps
+// its own date. kind is "comment", or "repost" for a quote. externalId is the network's ID for it,
+// or a hash of the person, time and text when the provider gives none.
+model EngagerText {
+  id              String       @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  shareId         String
+  share           Share        @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  network         String
+  source          String
+  kind            String
+  externalId      String
+  engagerKey      String
+  engagerName     String
+  engagerHandle   String?
+  engagerUrl      String?
+  engagerHeadline String?
+  commentText     String
+  engagedAt       DateTime?
+  firstSeenAt     DateTime     @default(now())
+  lastSeenAt      DateTime     @default(now())
+
+  @@unique([shareId, externalId])
+  @@index([organizationId, engagedAt])
+  @@index([organizationId, firstSeenAt])
 }
