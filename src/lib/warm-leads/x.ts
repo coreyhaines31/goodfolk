@@ -2,6 +2,8 @@ import "server-only";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import type { EngagerSource, FoundEngagement } from "./provider";
+import { RateLimited } from "./queue";
+import { isDirectReply, type XReply } from "./x-rows";
 
 // X engagers for a teammate's post: who liked it, reposted it, quoted it and replied to it.
 // X shows a post's likers only to its author, so likes are read with the teammate's own token
@@ -14,7 +16,7 @@ const API = "https://api.x.com/2";
 const USER_FIELDS = "username,name,description";
 
 type XUser = { id: string; name: string; username: string; description?: string };
-type Tweet = { id: string; author_id: string; created_at?: string; text: string };
+type Tweet = XReply & { id: string; author_id: string; created_at?: string; text: string };
 type Page<T> = { data?: T[]; includes?: { users?: XUser[] }; meta?: { next_token?: string } };
 
 class XError extends Error {
@@ -28,6 +30,8 @@ class XError extends Error {
 
 async function get<T>(token: string, path: string, params: Record<string, string>): Promise<Page<T>> {
   const res = await fetch(`${API}${path}?${new URLSearchParams(params)}`, { headers: { Authorization: `Bearer ${token}` } });
+  // A 429 is X's rate limit, per app or per person: stop and let the next run retry.
+  if (res.status === 429) throw new RateLimited(`X rate limit (reset ${res.headers.get("x-rate-limit-reset") ?? "unknown"})`);
   if (!res.ok) throw new XError(res.status, `X returned ${res.status}: ${(await res.text()).slice(0, 200)}`);
   return res.json() as Promise<Page<T>>;
 }
@@ -90,6 +94,7 @@ export const xEngagers: EngagerSource = {
         for (const u of page.data ?? []) found.push({ kind: "like", ...person(u), commentText: null, engagedAt: null });
         if (page.meta?.next_token) notes.push("Showing the first 100 likes.");
       } catch (err) {
+        if (err instanceof RateLimited) throw err;
         if (err instanceof XError && (err.status === 401 || err.status === 403)) notes.push("Likes need X reconnected on Connections.");
         else failures.push(`likes: ${(err as Error).message}`);
       }
@@ -101,7 +106,7 @@ export const xEngagers: EngagerSource = {
       const users = new Map((page.includes?.users ?? []).map((u) => [u.id, u]));
       for (const t of page.data ?? []) {
         const u = users.get(t.author_id);
-        if (!u) continue;
+        if (!u || (kind === "comment" && !isDirectReply(t, id))) continue;
         found.push({ kind, ...person(u), commentText: t.text, engagedAt: t.created_at ? new Date(t.created_at) : null });
       }
     };
@@ -131,7 +136,7 @@ export const xEngagers: EngagerSource = {
           const page = await get<Tweet>(token, "/tweets/search/recent", {
             query: `conversation_id:${id} is:reply`,
             max_results: "100",
-            "tweet.fields": "created_at,author_id",
+            "tweet.fields": "created_at,author_id,referenced_tweets",
             expansions: "author_id",
             "user.fields": USER_FIELDS,
           });
@@ -143,6 +148,7 @@ export const xEngagers: EngagerSource = {
       try {
         await read();
       } catch (err) {
+        if (err instanceof RateLimited) throw err;
         failures.push(`${what}: ${(err as Error).message}`);
       }
     }
