@@ -16,10 +16,28 @@ type Leaf = { path: string[]; key: string; value: unknown };
 
 const PERSON = /^(author|actor|reactor|commenter|user|profile|owner|member|person)$/i;
 
-// "/in/jane-doe" from any linkedin.com profile or company URL, so one person has one key.
-export function profilePath(url: string): string | null {
-  const match = url.match(/linkedin\.com(\/(?:in|company|school)\/[^/?#]+)/i);
-  return match ? decodeURIComponent(match[1]).toLowerCase() : null;
+// A LinkedIn profile or company page: its key ("/in/jane-doe", decoded and lowercased, so one
+// person has one key) and a clean link to it. Only real linkedin.com hosts count, so a URL that
+// merely mentions linkedin.com (in a query string, or as part of another domain) doesn't.
+export function linkedinProfile(value: string): { key: string; url: string } | null {
+  let url: URL;
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : `https://${value}`);
+  } catch {
+    return null;
+  }
+  const host = url.hostname.toLowerCase();
+  if (!["http:", "https:"].includes(url.protocol) || (host !== "linkedin.com" && !host.endsWith(".linkedin.com"))) return null;
+  const match = url.pathname.match(/^\/(in|company|school)\/([^/]+)/i);
+  if (!match) return null;
+  const [, kind, slug] = match;
+  let decoded = slug;
+  try {
+    decoded = decodeURIComponent(slug);
+  } catch {
+    // A malformed % sequence: keep the raw slug rather than drop the person.
+  }
+  return { key: `/${kind}/${decoded}`.toLowerCase(), url: `https://www.linkedin.com/${kind.toLowerCase()}/${slug}` };
 }
 
 export function readEngagerRow(row: unknown): LinkedInEngager | null {
@@ -37,14 +55,14 @@ export function readEngagerRow(row: unknown): LinkedInEngager | null {
     return (hits.find(underPerson) ?? hits[0])?.value;
   };
 
-  const urls = leaves.filter((l) => typeof l.value === "string" && profilePath(l.value as string));
-  const url = ((urls.find(underPerson) ?? urls[0])?.value as string | undefined) ?? null;
+  const urls = leaves.filter((l) => typeof l.value === "string" && linkedinProfile(l.value as string));
+  const rawUrl = (urls.find(underPerson) ?? urls[0])?.value as string | undefined;
+  const profile = rawUrl ? linkedinProfile(rawUrl) : null;
   const first = find(/^first_?name$/i) as string | undefined;
   const last = find(/^last_?name$/i) as string | undefined;
   const name = ((find(/^(full_?name|name|author_?name|actor_?name|reactor_?name|display_?name)$/i) as string | undefined) ?? [first, last].filter(Boolean).join(" ")).trim();
   const urn = find(/^(urn|profile_?urn|author_?urn|actor_?urn|entity_?urn|public_?identifier|profile_?id)$/i) as string | undefined;
-  const path = url ? profilePath(url) : null;
-  const key = path ?? (urn ? urn.trim().toLowerCase() : null);
+  const key = profile?.key ?? (urn ? urn.trim().toLowerCase() : null);
   // Without a name and a stable key, the row can't be told apart from anyone else.
   if (!name || !key) return null;
 
@@ -57,7 +75,7 @@ export function readEngagerRow(row: unknown): LinkedInEngager | null {
   return {
     key,
     name,
-    url: url && url.startsWith("https://") ? url : path ? `https://www.linkedin.com${path}` : null,
+    url: profile?.url ?? null,
     headline: headline?.trim() || null,
     text: (textLeaf?.value as string | undefined)?.trim() ?? null,
     at: at && !Number.isNaN(at.getTime()) ? at : null,

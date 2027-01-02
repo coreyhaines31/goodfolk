@@ -1,7 +1,8 @@
 import "server-only";
 import { call as treg, tregConfigured } from "@/lib/treg";
-import { profilePath, readEngagerRow } from "./linkedin-rows";
+import { linkedinProfile, readEngagerRow } from "./linkedin-rows";
 import type { EngagerSource, FoundEngagement } from "./provider";
+import { RateLimited } from "./queue";
 
 // LinkedIn engagers through Treg (TREG_API_KEY). LinkedIn's own API shares who reacted or
 // commented only with apps approved for its Community Management API, so Treg reads the public
@@ -27,7 +28,7 @@ export const linkedinEngagers: EngagerSource = {
   },
   async fetchEngagers(share) {
     const params = { post_urn: share.externalId, post_id: share.externalId.match(/\d{15,}/)?.[0], limit: LIMIT };
-    const own = share.user.linkedinUrl ? profilePath(share.user.linkedinUrl) : null;
+    const own = share.user.linkedinUrl ? (linkedinProfile(share.user.linkedinUrl)?.key ?? null) : null;
     const found: FoundEngagement[] = [];
     const failures: string[] = [];
 
@@ -55,6 +56,8 @@ export const linkedinEngagers: EngagerSource = {
           });
         }
       } catch (err) {
+        // treg.ts reports the status in its message; a 429 means Treg or its provider is rate limiting.
+        if (/ returned 429\b/.test((err as Error).message)) throw new RateLimited(`Treg rate limit on ${field}`);
         failures.push(`${field}: ${(err as Error).message.slice(0, 200)}`);
       }
     }

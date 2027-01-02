@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readEngagerRow } from "./linkedin-rows.ts";
+import { linkedinProfile, readEngagerRow } from "./linkedin-rows.ts";
+import { pickShares } from "./queue.ts";
+import { isDirectReply } from "./x-rows.ts";
 import { dedupeFound, engagementTime, engagementsCsv, groupByTeammate, inRange, rollupCsv, rollupEngagers, type EngagementRecord } from "./report.ts";
 import { lastFullWeek, parseWeek, weekEnd, weekLabel, weekStart } from "./week.ts";
 
@@ -187,7 +189,7 @@ test("LinkedIn engager rows are read from any provider's shape", () => {
   assert.deepEqual(comment, {
     key: "/in/jane-doe-1a2b3c",
     name: "Jane Doe",
-    url: "https://www.linkedin.com/in/Jane-Doe-1a2b3c/?trk=x",
+    url: "https://www.linkedin.com/in/Jane-Doe-1a2b3c",
     headline: "VP Sales at Acme",
     text: "Congrats on the launch!",
     at: new Date("2026-12-22T15:30:00Z"),
@@ -206,4 +208,70 @@ test("LinkedIn engager rows are read from any provider's shape", () => {
   // No way to tell who it is: dropped rather than guessed.
   assert.equal(readEngagerRow({ name: "Someone" }), null);
   assert.equal(readEngagerRow({ url: "https://www.linkedin.com/in/x" }), null);
+});
+
+test("LinkedIn profiles need a real linkedin.com host and get a clean www link", () => {
+  assert.deepEqual(linkedinProfile("https://uk.linkedin.com/in/Jane-Doe/?trk=feed"), { key: "/in/jane-doe", url: "https://www.linkedin.com/in/Jane-Doe" });
+  assert.deepEqual(linkedinProfile("linkedin.com/company/acme/about"), { key: "/company/acme", url: "https://www.linkedin.com/company/acme" });
+  // A different site that only mentions linkedin.com doesn't count.
+  assert.equal(linkedinProfile("https://evil.example/?next=https://www.linkedin.com/in/jane"), null);
+  assert.equal(linkedinProfile("https://linkedin.com.evil.example/in/jane"), null);
+  assert.equal(linkedinProfile("https://notlinkedin.com/in/jane"), null);
+  assert.equal(linkedinProfile("javascript://www.linkedin.com/in/jane"), null);
+  assert.equal(linkedinProfile("https://www.linkedin.com/posts/jane_activity-123"), null);
+  // A malformed % sequence keeps the raw slug instead of throwing.
+  assert.deepEqual(linkedinProfile("https://www.linkedin.com/in/ren%E9e"), { key: "/in/ren%e9e", url: "https://www.linkedin.com/in/ren%E9e" });
+  assert.equal(linkedinProfile("https://www.linkedin.com/in/ren%C3%A9e")?.key, "/in/renée");
+});
+
+test("a malformed profile URL in one row doesn't drop the other rows", () => {
+  const rows = [
+    { author: { name: "Bad Percent", url: "https://www.linkedin.com/in/50%off" } },
+    { author: { name: "Fine", url: "https://www.linkedin.com/in/fine" } },
+    // A link to another site that mentions LinkedIn isn't a profile, so this person has no key.
+    { author: { name: "Spoof", url: "https://evil.example/linkedin.com/in/ceo" } },
+  ].map(readEngagerRow);
+  assert.deepEqual(
+    rows.map((r) => r?.key ?? null),
+    ["/in/50%off", "/in/fine", null],
+  );
+});
+
+test("only direct replies to the post count as comments", () => {
+  assert.equal(isDirectReply({ referenced_tweets: [{ type: "replied_to", id: "100" }] }, "100"), true);
+  // A reply to someone else's reply in the same thread.
+  assert.equal(isDirectReply({ referenced_tweets: [{ type: "replied_to", id: "555" }] }, "100"), false);
+  // Quoting the post isn't replying to it.
+  assert.equal(isDirectReply({ referenced_tweets: [{ type: "quoted", id: "100" }] }, "100"), false);
+  assert.equal(isDirectReply({}, "100"), false);
+});
+
+test("the job reads never-read posts first, then the longest unread, taking turns across workspaces", () => {
+  const c = (id: string, organizationId: string, created: string, synced: string | null) => ({
+    id,
+    organizationId,
+    createdAt: at(created),
+    syncedAt: synced ? at(synced) : null,
+  });
+  const candidates = [
+    // Workspace A is busy: five posts, two never read.
+    c("a-new1", "A", "2027-01-01T00:00:00Z", null),
+    c("a-new2", "A", "2026-12-31T00:00:00Z", null),
+    c("a-read-recent", "A", "2026-12-30T00:00:00Z", "2027-01-01T12:00:00Z"),
+    c("a-read-old", "A", "2026-12-20T00:00:00Z", "2026-12-28T00:00:00Z"),
+    c("a-read-mid", "A", "2026-12-25T00:00:00Z", "2026-12-30T00:00:00Z"),
+    // Workspace B has one old post, last read long ago.
+    c("b-old", "B", "2026-12-19T00:00:00Z", "2026-12-27T00:00:00Z"),
+  ];
+  // All six: A's never-read posts lead, then B gets its turn before A's read posts.
+  assert.deepEqual(
+    pickShares(candidates, 10).map((x) => x.id),
+    ["a-new1", "b-old", "a-new2", "a-read-old", "a-read-mid", "a-read-recent"],
+  );
+  // A tight budget still reaches the old post in the quiet workspace.
+  assert.deepEqual(
+    pickShares(candidates, 2).map((x) => x.id),
+    ["a-new1", "b-old"],
+  );
+  assert.deepEqual(pickShares([], 5), []);
 });
