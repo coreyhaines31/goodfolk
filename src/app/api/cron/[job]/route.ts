@@ -3,13 +3,20 @@ import type { NextRequest } from "next/server";
 import { refreshAllDiscover } from "@/lib/discover/refresh";
 import { publishDueShares } from "@/lib/jobs/publish-due";
 import { syncMetrics } from "@/lib/jobs/sync-metrics";
+import { syncWarmLeads } from "@/lib/warm-leads/sync";
 
 // Background jobs, called by a scheduler with `Authorization: Bearer $CRON_SECRET` (Vercel Cron
 // sends this header; elsewhere use any cron that can make an HTTP request).
 //   /api/cron/publish  every minute: posts scheduled shares that are due
 //   /api/cron/metrics  daily: reads post numbers and follower counts back from X and LinkedIn
 //   /api/cron/discover daily: refreshes each workspace's Discover feed from its niche
-const jobs = { publish: publishDueShares, metrics: syncMetrics, discover: refreshAllDiscover };
+//   /api/cron/warm-leads daily: reads who liked, commented on or reposted teammates' recent posts
+const jobs = {
+  publish: publishDueShares,
+  metrics: syncMetrics,
+  discover: refreshAllDiscover,
+  "warm-leads": () => syncWarmLeads(),
+};
 
 export async function GET(request: NextRequest, ctx: RouteContext<"/api/cron/[job]">) {
   const secret = process.env.CRON_SECRET;

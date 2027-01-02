@@ -35,6 +35,30 @@ export const engagementTime = (e: { engagedAt: Date | null; firstSeenAt: Date })
 
 export const inRange = (at: Date, start: Date, end: Date) => at >= start && at < end;
 
+type Found = { kind: EngagementKind; engagerKey: string; commentText: string | null; engagedAt: Date | null };
+
+// One engagement per person and kind on a post, as stored: someone who reposted and also quoted,
+// or replied twice, counts once. It keeps the earliest date and the latest text.
+export function dedupeFound<T extends Found>(found: T[]): T[] {
+  const byKey = new Map<string, { row: T; textAt: number }>();
+  // Undated text counts as older than dated text.
+  const time = (d: Date | null) => d?.getTime() ?? -Infinity;
+  for (const f of found) {
+    const key = `${f.kind}\u0000${f.engagerKey}`;
+    const seen = byKey.get(key);
+    if (!seen) {
+      byKey.set(key, { row: { ...f }, textAt: f.commentText ? time(f.engagedAt) : -Infinity });
+      continue;
+    }
+    if (f.commentText && (!seen.row.commentText || time(f.engagedAt) > seen.textAt)) {
+      seen.row.commentText = f.commentText;
+      seen.textAt = time(f.engagedAt);
+    }
+    if (f.engagedAt && (!seen.row.engagedAt || f.engagedAt < seen.row.engagedAt)) seen.row.engagedAt = f.engagedAt;
+  }
+  return [...byKey.values()].map((s) => s.row);
+}
+
 export type TeammateGroup = { teammateId: string; teammateName: string; engagers: number; records: EngagementRecord[] };
 
 // Each teammate's engagements, newest first; teammates with the most engagements come first.

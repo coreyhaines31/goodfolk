@@ -7,7 +7,7 @@ import "server-only";
 
 const MAX_COST_USD = "0.02";
 
-async function call<T>(endpoint: string, body: Record<string, unknown>): Promise<T | null> {
+export async function call<T>(endpoint: string, body: Record<string, unknown>): Promise<T | null> {
   const res = await fetch(`https://treg.to/call/${endpoint}`, {
     method: "POST",
     headers: {

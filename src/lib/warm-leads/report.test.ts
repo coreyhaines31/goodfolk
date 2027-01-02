@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readEngagerRow } from "./linkedin-rows.ts";
-import { engagementTime, engagementsCsv, groupByTeammate, inRange, rollupCsv, rollupEngagers, type EngagementRecord } from "./report.ts";
+import { dedupeFound, engagementTime, engagementsCsv, groupByTeammate, inRange, rollupCsv, rollupEngagers, type EngagementRecord } from "./report.ts";
 import { lastFullWeek, parseWeek, weekEnd, weekLabel, weekStart } from "./week.ts";
 
 const at = (iso: string) => new Date(iso);
@@ -60,6 +60,36 @@ test("an engagement counts when it happened, else when goodfolk first saw it", (
   assert.equal(inRange(at("2026-12-27T23:59:59Z"), start, weekEnd(start)), true);
   assert.equal(inRange(at("2026-12-28T00:00:00Z"), start, weekEnd(start)), false);
   assert.equal(inRange(start, start, weekEnd(start)), true);
+});
+
+test("a person counts once per kind on a post, keeping the earliest date and the latest text", () => {
+  const f = (kind: "like" | "comment" | "repost", engagerKey: string, commentText: string | null, engagedAt: string | null) => ({
+    kind,
+    engagerKey,
+    commentText,
+    engagedAt: engagedAt ? at(engagedAt) : null,
+  });
+  const out = dedupeFound([
+    // Replies out of order: the latest text is "third", the earliest date is the 21st.
+    f("comment", "a", "first", "2026-12-21T00:00:00Z"),
+    f("comment", "a", "third", "2026-12-23T00:00:00Z"),
+    f("comment", "a", "second", "2026-12-22T00:00:00Z"),
+    // An undated repost and a dated quote by the same person: one repost, with the quote's text and date.
+    f("repost", "a", null, null),
+    f("repost", "a", "quoting this", "2026-12-24T00:00:00Z"),
+    // Same person, different kind: kept separately.
+    f("like", "a", null, null),
+    f("like", "b", null, null),
+  ]);
+  assert.deepEqual(
+    out.map((o) => [o.kind, o.engagerKey, o.commentText, o.engagedAt?.toISOString().slice(0, 10) ?? null]),
+    [
+      ["comment", "a", "third", "2026-12-21"],
+      ["repost", "a", "quoting this", "2026-12-24"],
+      ["like", "a", null, null],
+      ["like", "b", null, null],
+    ],
+  );
 });
 
 test("grouping puts each teammate's engagements together, newest first, busiest teammate first", () => {
