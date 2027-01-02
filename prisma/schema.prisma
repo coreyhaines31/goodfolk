@@ -483,6 +483,9 @@ model EngageTarget {
   createdById    String
   fetchedAt      DateTime?
   error          String?
+  // Set while one request reads this target, so a visit and the daily job don't pay for the same
+  // read. A claim older than a few minutes is treated as abandoned.
+  readingAt      DateTime?
   createdAt      DateTime     @default(now())
   posts          EngagePost[]
 
@@ -500,6 +503,9 @@ model EngagePost {
   url            String
   authorName     String
   authorHandle   String?
+  // Discover's key for the author ("twitter:<user id>"), so an author hidden in Discover stays
+  // hidden here after Discover prunes their posts. Null for LinkedIn, keyed by profile link.
+  authorKey      String?
   text           String
   postedAt       DateTime
   fetchedAt      DateTime     @default(now())
