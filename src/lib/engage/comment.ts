@@ -13,6 +13,8 @@ export type PostShape = "question" | "list" | "number" | "take" | "story";
 
 export const LINKEDIN_MAX = 500;
 export const X_MAX = 240;
+// The longest comment a person can save.
+export const COMMENT_MAX = 3000;
 
 const listLine = /^\s*(?:[-•→*]|\d{1,2}[.)])\s+(.+)$/;
 // A figure worth reacting to: a percentage, a multiple, thousands, or money.

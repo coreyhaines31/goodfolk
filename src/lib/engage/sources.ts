@@ -2,11 +2,12 @@ import "server-only";
 import { db } from "@/lib/db";
 import type { Network } from "@/lib/networks";
 import { linkedinRecentPosts } from "@/lib/treg";
+import { safePostUrl, targetsToRead } from "./targets";
 
 // Recent posts from the target accounts and prospects admins add on Engage. X targets are read
 // with one recent search per 20 or so handles (X_BEARER_TOKEN, billed per post read, at most 50 a
 // search). LinkedIn targets are read through Treg (TREG_API_KEY), one call per profile for up to
-// MAX_LINKEDIN profiles a refresh, about $0.004 each. Without a network's key its targets are
+// 10 profiles a read, about $0.004 each. Without a network's key its targets are
 // skipped and Engage says which key they need.
 
 export const targetKey: Record<Network, string> = { twitter: "X_BEARER_TOKEN", linkedin: "TREG_API_KEY" };
@@ -14,15 +15,13 @@ export const canRead = (network: string) => Boolean(process.env[targetKey[networ
 
 const POST_DAYS = 7;
 const KEEP_DAYS = 14;
-const STALE_MS = 20 * 3_600_000;
-const MAX_LINKEDIN = 10;
 const MAX_QUERY = 480;
 
-type Target = { id: string; network: string; handle: string; note: string | null; fetchedAt: Date | null };
-
-// Whether any target that can be read hasn't been read in the last 20 hours.
-export const targetsNeedFetch = (targets: Target[], now = Date.now()) =>
-  targets.some((t) => canRead(t.network) && (!t.fetchedAt || now - t.fetchedAt.getTime() > STALE_MS));
+// Whether a read would cover any target now (see targetsToRead).
+export function targetsNeedFetch(targets: { network: string; fetchedAt: Date | null }[], now = Date.now()) {
+  const due = targetsToRead(targets, canRead, now);
+  return due.x.length + due.linkedin.length > 0;
+}
 
 type Tweet = { id: string; text: string; author_id: string; created_at: string };
 type XUser = { id: string; name: string; username: string };
@@ -63,19 +62,19 @@ const nameFromUrl = (url: string) =>
 
 type Found = { targetId: string; network: Network; externalId: string; url: string; authorName: string; authorHandle: string | null; text: string; postedAt: Date };
 
-// Reads the workspace's targets and stores their posts from the last week. One target or search
-// failing records its error on those targets and doesn't stop the rest.
-export async function fetchTargetPosts(organizationId: string) {
-  const targets = await db.engageTarget.findMany({ where: { organizationId } });
+// Reads the workspace's targets that are due (see targetsToRead; force for "Read now") and stores
+// their posts from the last week. One target or search failing records its error on those targets
+// and doesn't stop the rest. Targets are marked read only after their posts are saved, so a failed
+// save leaves them due.
+export async function fetchTargetPosts(organizationId: string, { force = false } = {}) {
   const started = new Date();
+  const { x, linkedin } = targetsToRead(await db.engageTarget.findMany({ where: { organizationId } }), canRead, started.getTime(), force);
   const since = new Date(started.getTime() - POST_DAYS * 86_400_000);
   const found: Found[] = [];
-  const done = async (ids: string[], error: string | null) => {
-    if (ids.length) await db.engageTarget.updateMany({ where: { organizationId, id: { in: ids } }, data: { fetchedAt: started, error } });
-  };
+  const marks: { ids: string[]; error: string | null }[] = [];
+  const done = (ids: string[], error: string | null) => marks.push({ ids, error });
 
-  const x = targets.filter((t) => t.network === "twitter");
-  if (x.length && canRead("twitter")) {
+  if (x.length) {
     const byHandle = new Map(x.map((t) => [t.handle.toLowerCase(), t]));
     for (const group of xQueries(x.map((t) => t.handle))) {
       const ids = group.map((h) => byHandle.get(h.toLowerCase())!.id);
@@ -85,51 +84,49 @@ export async function fetchTargetPosts(organizationId: string) {
         for (const t of page.data ?? []) {
           const user = users.get(t.author_id);
           const target = user && byHandle.get(user.username.toLowerCase());
-          if (!user || !target) continue;
+          const url = user && safePostUrl(`https://x.com/${user.username}/status/${t.id}`, "twitter");
+          if (!user || !target || !url) continue;
           found.push({
             targetId: target.id,
             network: "twitter",
             externalId: t.id,
-            url: `https://x.com/${user.username}/status/${t.id}`,
+            url,
             authorName: user.name,
             authorHandle: `@${user.username}`,
             text: t.text,
             postedAt: new Date(t.created_at),
           });
         }
-        await done(ids, null);
+        done(ids, null);
       } catch (err) {
         console.error("Engage X targets", err);
-        await done(ids, (err as Error).message.slice(0, 300));
+        done(ids, (err as Error).message.slice(0, 300));
       }
     }
   }
 
-  // Least recently read first, so a long list takes turns across refreshes.
-  const linkedin = targets
-    .filter((t) => t.network === "linkedin")
-    .sort((a, b) => (a.fetchedAt?.getTime() ?? 0) - (b.fetchedAt?.getTime() ?? 0))
-    .slice(0, MAX_LINKEDIN);
-  if (linkedin.length && canRead("linkedin")) {
+  // targetsToRead picks the least recently read first, so a long list takes turns across reads.
+  if (linkedin.length) {
     for (const target of linkedin) {
       try {
         for (const row of await linkedinRecentPosts(target.handle, 5)) {
-          if (!row.url || !row.postedAt || row.postedAt < since || !row.text.trim()) continue;
+          const url = row.url && safePostUrl(row.url, "linkedin");
+          if (!url || !row.postedAt || row.postedAt < since || !row.text.trim()) continue;
           found.push({
             targetId: target.id,
             network: "linkedin",
-            externalId: row.ids[0] ?? row.url,
-            url: row.url,
+            externalId: row.ids[0] ?? url,
+            url,
             authorName: row.authorName ?? nameFromUrl(target.handle),
             authorHandle: null,
             text: row.text,
             postedAt: row.postedAt,
           });
         }
-        await done([target.id], null);
+        done([target.id], null);
       } catch (err) {
         console.error("Engage LinkedIn target", target.handle, err);
-        await done([target.id], (err as Error).message.slice(0, 300));
+        done([target.id], (err as Error).message.slice(0, 300));
       }
     }
   }
@@ -141,6 +138,9 @@ export async function fetchTargetPosts(organizationId: string) {
       create: { ...data, organizationId },
       update: data,
     });
+  }
+  for (const { ids, error } of marks) {
+    await db.engageTarget.updateMany({ where: { organizationId, id: { in: ids } }, data: { fetchedAt: started, error } });
   }
   await db.engagePost.deleteMany({ where: { organizationId, postedAt: { lt: new Date(started.getTime() - KEEP_DAYS * 86_400_000) } } });
   return { fetched: found.length };

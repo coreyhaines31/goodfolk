@@ -31,6 +31,10 @@ export type SelectOptions = {
   interests: Interest[];
   // Posts the person already marked done or skipped: never shown again.
   acted: Set<string>;
+  // Posts Discover hides from this person (hidden by an admin, or dismissed by them), and authors
+  // admins hid, whichever source found the post.
+  blocked: Set<string>;
+  hiddenAuthors: Set<string>;
   // Posts on an earlier list they left open: shown again only after fresh ones.
   shownBefore: Set<string>;
   // How many teammates already have each post on today's list.
@@ -115,7 +119,7 @@ export function selectDaily(candidates: Candidate[], o: SelectOptions): Pick[] {
   const scored: Pick[] = [];
   for (const c of byKey.values()) {
     const ageHours = Math.max(0, (o.now.getTime() - c.postedAt.getTime()) / 3_600_000);
-    if (ageHours > MAX_AGE_DAYS * 24 || o.acted.has(c.key) || mentions(c.text, o.avoidTopics)) continue;
+    if (ageHours > MAX_AGE_DAYS * 24 || o.acted.has(c.key) || o.blocked.has(c.key) || o.hiddenAuthors.has(c.authorKey) || mentions(c.text, o.avoidTopics)) continue;
     const why: string[] = [];
     const label = reasonLabel[c.reason];
     if (label) why.push(label);

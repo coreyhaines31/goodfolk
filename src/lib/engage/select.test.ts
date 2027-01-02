@@ -28,6 +28,8 @@ const options = (over: Partial<SelectOptions> = {}): SelectOptions => ({
   userId: "u1",
   interests: [],
   acted: new Set(),
+  blocked: new Set(),
+  hiddenAuthors: new Set(),
   shownBefore: new Set(),
   teammatePicks: new Map(),
   avoidTopics: [],
@@ -50,6 +52,15 @@ test("leaves out posts older than a week, posts already acted on, and topics to 
   const avoided = post({ text: "Our thoughts on the Layoffs this quarter" });
   const picks = selectDaily([fresh, old, done, avoided], options({ acted: new Set([done.key]), avoidTopics: ["layoffs"] }));
   assert.deepEqual(keys(picks), [fresh.key]);
+});
+
+test("Discover's hidden and dismissed posts and hidden authors stay out, even when a target posted them", () => {
+  const hiddenPost = post({ key: "twitter:7", reason: "target" });
+  const hiddenPostInDiscover = { ...hiddenPost, reason: "niche" as const, breakout: 5 };
+  const byHiddenAuthor = post({ reason: "prospect", authorKey: "linkedin:/in/hidden" });
+  const ok = post({ reason: "target" });
+  const picks = selectDaily([hiddenPost, hiddenPostInDiscover, byHiddenAuthor, ok], options({ blocked: new Set(["twitter:7"]), hiddenAuthors: new Set(["linkedin:/in/hidden"]) }));
+  assert.deepEqual(keys(picks), [ok.key]);
 });
 
 test("a prospect's post beats a fresher niche breakout", () => {
