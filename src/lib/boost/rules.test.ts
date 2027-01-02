@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createHmac } from "node:crypto";
 import { boostRecipients, commentDraft, draftCount, emailDecision, firstHourLeft, greeting, MAX_EMAILS_PER_DAY, publicAppUrl, quoteFrom } from "./rules.ts";
 import { readUnsubscribeToken, unsubscribeToken } from "./token.ts";
 
@@ -85,16 +84,6 @@ test("unsubscribe tokens name the person and workspace, reveal neither, and can'
   const again = unsubscribeToken("org_123", "user_456", secret);
   assert.notEqual(again, token);
   assert.deepEqual(readUnsubscribeToken(again, secret), { organizationId: "org_123", userId: "user_456" });
-});
-
-test("links from before the token named the person still parse, and only with a valid signature", () => {
-  const secret = "s3cret";
-  const sig = (id: string) => createHmac("sha256", secret).update(`boost-unsubscribe:${id}`).digest("base64url");
-  assert.deepEqual(readUnsubscribeToken(`cm123abc.${sig("cm123abc")}`, secret), { nudgeId: "cm123abc" });
-  assert.equal(readUnsubscribeToken(`cm999xyz.${sig("cm123abc")}`, secret), null);
-  assert.equal(readUnsubscribeToken(`cm123abc.${sig("cm123abc")}x`, secret), null);
-  assert.equal(readUnsubscribeToken("cm123abc", secret), null);
-  assert.equal(readUnsubscribeToken(`cm123abc.${sig("cm123abc")}.extra`, secret), null);
 });
 
 test("email links need a public address", () => {

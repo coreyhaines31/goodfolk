@@ -23,7 +23,7 @@ export default function BoostUnsubscribePage({ searchParams }: PageProps<"/boost
 async function Unsubscribe({ searchParams }: Pick<PageProps<"/boost-unsubscribe">, "searchParams">) {
   const params = await searchParams;
   const token = typeof params.t === "string" ? params.t : "";
-  const target = await resolveUnsubscribe(token);
+  const target = resolveUnsubscribe(token);
   const [member, pref] = target
     ? await Promise.all([
         db.member.findUnique({ where: { organizationId_userId: target }, select: { id: true } }),

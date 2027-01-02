@@ -9,7 +9,7 @@ import { db } from "@/lib/db";
 // open emails don't unsubscribe anyone. Someone no longer on the team gets no boost emails anyway.
 export async function unsubscribeFromBoost(form: FormData) {
   const token = String(form.get("t") ?? "");
-  const target = await resolveUnsubscribe(token);
+  const target = resolveUnsubscribe(token);
   if (!target) redirect("/boost-unsubscribe");
   const member = await db.member.findUnique({ where: { organizationId_userId: target }, select: { id: true } });
   if (member) {
