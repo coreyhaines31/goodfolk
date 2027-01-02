@@ -48,3 +48,46 @@ export function watchedMatcher(watched: { x: string[]; linkedin: string[] }) {
   return (network: string, handle: string | null, authorUrl: string | null) =>
     network === "twitter" ? Boolean(handle && x.has(handle.replace(/^@/, "").toLowerCase())) : Boolean(network === "linkedin" && authorUrl && linkedin.has(profileKey(authorUrl)));
 }
+
+export type XPage<P> = { posts: P[]; next?: string };
+export type XSearch<P> = (handles: string[], next: string | undefined) => Promise<XPage<P>>;
+
+// Reads every handle's recent X posts, one search per group of handles. A group pages through up
+// to maxPages; if it still has more, it splits in half and each half is read again, down to single
+// handles, whose newest maxPages pages are plenty. Pages stop at totalPages per read, to bound the
+// bill; handles it doesn't reach come back uncovered and stay due. A handle is covered only when
+// its group's results were read to the end (or it's alone), so marking it read is honest.
+export async function readXHandles<P>(groups: string[][], search: XSearch<P>, { maxPages = 5, totalPages = 20 } = {}) {
+  const posts: P[] = [];
+  const covered: string[] = [];
+  const uncovered: string[] = [];
+  const failed: { handles: string[]; error: string }[] = [];
+  const queue = groups.filter((g) => g.length > 0);
+  let pages = 0;
+  while (queue.length) {
+    const group = queue.shift()!;
+    if (pages >= totalPages) {
+      uncovered.push(...group);
+      continue;
+    }
+    let next: string | undefined;
+    let read = 0;
+    try {
+      do {
+        const page = await search(group, next);
+        pages++;
+        read++;
+        posts.push(...page.posts);
+        next = page.next;
+      } while (next && read < maxPages && pages < totalPages);
+    } catch (err) {
+      failed.push({ handles: group, error: (err as Error).message });
+      continue;
+    }
+    if (!next || (group.length === 1 && read === maxPages)) covered.push(...group);
+    else if (group.length > 1 && read === maxPages) queue.unshift(group.slice(0, Math.ceil(group.length / 2)), group.slice(Math.ceil(group.length / 2)));
+    // Stopped by totalPages partway through: read again next time.
+    else uncovered.push(...group);
+  }
+  return { posts, covered, uncovered, failed };
+}

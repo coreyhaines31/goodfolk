@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MAX_LINKEDIN, STALE_MS, safePostUrl, targetsToRead, watchedMatcher } from "./targets.ts";
+import { MAX_LINKEDIN, STALE_MS, readXHandles, safePostUrl, targetsToRead, watchedMatcher } from "./targets.ts";
 
 const now = Date.parse("2027-01-02T12:00:00Z");
 const readAgo = (ms: number | null) => (ms === null ? null : new Date(now - ms));
@@ -64,4 +64,44 @@ test("watched accounts match LinkedIn links without www and X handles in any cas
   assert.equal(watched("linkedin", null, "https://www.linkedin.com/in/someone-else"), false);
   assert.equal(watched("twitter", "@samwhitlock", null), true);
   assert.equal(watched("twitter", "@sam", null), false);
+});
+
+// A fake X search over posts by handle, newest first, pageSize per page.
+function fakeX(counts: Record<string, number>, pageSize = 2) {
+  const calls: string[] = [];
+  const search = async (handles: string[], next: string | undefined) => {
+    calls.push(`${handles.join("+")}@${next ?? 0}`);
+    const all = handles.flatMap((h) => Array.from({ length: counts[h] ?? 0 }, (_, i) => `${h}-${i}`));
+    if (handles.includes("broken")) throw new Error("X returned 503");
+    const start = Number(next ?? 0);
+    const end = start + pageSize;
+    return { posts: all.slice(start, end), next: end < all.length ? String(end) : undefined };
+  };
+  return { search, calls };
+}
+
+test("a group read to the end covers every handle in it", async () => {
+  const { search, calls } = fakeX({ a: 1, b: 2 });
+  const r = await readXHandles([["a", "b"]], search, { maxPages: 5 });
+  assert.deepEqual(r.covered, ["a", "b"]);
+  assert.deepEqual(r.posts.sort(), ["a-0", "b-0", "b-1"]);
+  assert.deepEqual(calls, ["a+b@0", "a+b@2"]);
+});
+
+test("a group with more than maxPages splits until each handle is read to the end", async () => {
+  // "busy" fills the pages, so "quiet" would be missed if the group were marked read after the cap.
+  const { search } = fakeX({ busy: 3, quiet: 1 }, 1);
+  const r = await readXHandles([["busy", "quiet"]], search, { maxPages: 2 });
+  assert.deepEqual(r.covered.sort(), ["busy", "quiet"]);
+  assert.ok(r.posts.includes("quiet-0"));
+  assert.deepEqual(r.uncovered, []);
+});
+
+test("the page budget leaves unread handles due, and one failing group doesn't stop the rest", async () => {
+  const { search } = fakeX({ a: 10, b: 1, c: 1 }, 1);
+  const r = await readXHandles([["broken"], ["a"], ["b"], ["c"]], search, { maxPages: 3, totalPages: 4 });
+  assert.deepEqual(r.failed.map((f) => f.handles), [["broken"]]);
+  // "a" alone uses its 3 pages (its newest posts), "b" the last one; "c" waits for the next read.
+  assert.deepEqual(r.covered, ["a", "b"]);
+  assert.deepEqual(r.uncovered, ["c"]);
 });
