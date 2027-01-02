@@ -35,6 +35,8 @@ model User {
   ideas             PostIdea[]
   drafts            Draft[]
   libraryItems      LibraryItem[]
+  boostNudges       BoostNudge[]
+  boostPreferences  BoostPreference[]
 
   @@map("user")
 }
@@ -112,6 +114,9 @@ model Organization {
   ideas             PostIdea[]
   drafts            Draft[]
   libraryItems      LibraryItem[]
+  boostSettings     BoostSettings?
+  boostPreferences  BoostPreference[]
+  boostNudges       BoostNudge[]
 
   @@map("organization")
 }
@@ -198,6 +203,7 @@ model Share {
   metricsAt      DateTime?
   createdAt      DateTime      @default(now())
   libraryItems   LibraryItem[]
+  boostNudges    BoostNudge[]
 
   @@index([postId])
   @@index([organizationId, createdAt])
@@ -461,4 +467,55 @@ model LibraryItem {
 
   @@index([organizationId, visibility, updatedAt])
   @@index([organizationId, createdById])
+}
+
+// ---------- Teammate boost ----------
+
+// Whether a workspace nudges teammates when someone posts. Off until an admin turns it on.
+model BoostSettings {
+  organizationId String       @id
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  enabled        Boolean      @default(false)
+  updatedAt      DateTime     @updatedAt
+}
+
+// One person's boost choices in one workspace. No row means both are on.
+model BoostPreference {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // false: no boost emails. nudges false: no boost nudges at all, in the app or by email.
+  emails         Boolean      @default(true)
+  nudges         Boolean      @default(true)
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, userId])
+}
+
+// A nudge to one teammate to react to and comment on a colleague's new post, with a comment draft
+// they edit and post themselves. goodfolk never reacts, comments or posts for them. One per share
+// and teammate. The email goes out from the boost job; emailStatus records what happened to it.
+model BoostNudge {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  shareId        String
+  share          Share        @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  commentDraft   String
+  status         String       @default("new") // "new" | "done" | "dismissed"
+  // null: waiting for the boost job. "sending" | "sent" | "failed", or why it was skipped:
+  // "opted_out" | "capped" | "too_late" | "off" (boost turned off) | "left" (no longer on the team)
+  emailStatus    String?
+  emailedAt      DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([shareId, userId])
+  @@index([organizationId, userId, createdAt])
+  @@index([emailStatus, createdAt])
+  @@index([userId, emailedAt])
 }
