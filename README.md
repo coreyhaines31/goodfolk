@@ -14,7 +14,7 @@ pnpm db:migrate
 pnpm dev
 ```
 
-`pnpm test` runs the unit tests for breakout scoring (Discover and teammates' own posts), the built-in idea generator, and library search and its no-AI chat.
+`pnpm test` runs the unit tests for breakout scoring (Discover and teammates' own posts), the built-in idea generator, library search and its no-AI chat, and the warm leads weeks, rollup and CSV.
 
 Sign in at `/login` with an email in `ADMIN_EMAILS` and create your workspace. Without `POSTSHIBA_API_KEY`, the sign-in link prints to the server log. Invite teammates from **Team**; each invite emails a sign-in link. Nobody else can sign in.
 
@@ -69,6 +69,19 @@ The feed refreshes when an admin saves the niche or clicks Refresh, and daily th
 
 All three jobs need `Authorization: Bearer $CRON_SECRET`. On Vercel, `vercel.json` schedules them (the per-minute publish job needs a Pro plan). Elsewhere, call them from any cron.
 
+## Warm leads
+
+**Warm leads** lists, week by week (Monday to Sunday, UTC), the people who liked, commented on or reposted posts goodfolk published for each teammate, with the network, what they did, which post, and when. Members see only the people on their own posts. Admins also get a company rollup for sales: one row per person, with how often they engaged, how, which teammates they engaged with, and first and last seen. **Download CSV** exports the rollup for admins and a member's own list for members.
+
+goodfolk only reads engagers. It never likes, comments, reposts or messages anyone; the page links to the original post and the person's profile, and any follow-up is the teammate's own.
+
+Engagers come through a provider interface in `src/lib/warm-leads/provider.ts`, read daily by `/api/cron/warm-leads` for posts from the last 14 days (admins can also click **Check now**):
+
+- **X**: likers, reposters, quotes and replies (replies from recent search, the last 7 days). X shows likers only to the post's author, so likes are read with each teammate's own X connection, which now asks for `like.read`; teammates who connected X earlier reconnect on **Connections** to include likes. With only `X_BEARER_TOKEN`, it reads reposts, quotes and replies. X bills each read.
+- **LinkedIn**: comments and reactions through Treg when `TREG_API_KEY` is set, about $0.0015 to $0.004 per call, two calls per post. This data is partial: it comes from public data and can miss people, reactions often have no date, and nobody shares who reposted. The page and every LinkedIn row say so.
+
+Without a source, the page says what to set. Posts shared with "Open in" have no post ID, so goodfolk can't read who engaged with them.
+
 ## The library and its chat
 
 **Library** keeps company talking points, launch notes and posts worth keeping in one place, searchable and filterable by type and tag. Admins add, edit and remove talking points and launch notes, and choose whether each is visible to the team or hidden (admins only). Anyone can save a post they saved in Discover, or one of their own posts, to their private library or the team's. Private items are visible only to their owner, admins included.
@@ -86,6 +99,7 @@ The chat on the Library page answers from the items the asking person can see, p
 - `src/lib/discover/`: Discover providers, breakout scoring, and the refresh job
 - `src/lib/ideas/`: the idea and library-chat generator, AI and built-in
 - `src/lib/library/`: library search and ranking, and who can see, edit and remove each item
+- `src/lib/warm-leads/`: engager sources, the daily sync, weekly grouping, the sales rollup, and the CSV
 - `prisma/schema.prisma`: Better Auth tables (including workspaces) plus `Post`, `Share`, and the Discover, Ideas, Draft and Library tables
 
 ## License
