@@ -112,6 +112,8 @@ model Organization {
   ideas             PostIdea[]
   drafts            Draft[]
   libraryItems      LibraryItem[]
+  engagements       Engagement[]
+  engagerSyncs      EngagerSync[]
 
   @@map("organization")
 }
@@ -198,6 +200,8 @@ model Share {
   metricsAt      DateTime?
   createdAt      DateTime      @default(now())
   libraryItems   LibraryItem[]
+  engagements    Engagement[]
+  engagerSync    EngagerSync?
 
   @@index([postId])
   @@index([organizationId, createdAt])
@@ -461,4 +465,53 @@ model LibraryItem {
 
   @@index([organizationId, visibility, updatedAt])
   @@index([organizationId, createdById])
+}
+
+// ---------- Warm leads ----------
+
+// Someone who liked, commented on or reposted a post goodfolk published for a teammate, read back
+// from the network by the daily warm-leads job. Read-only: goodfolk never reacts, replies or
+// messages anyone. One row per person, kind and post; the teammate is the share's author.
+model Engagement {
+  id              String       @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  shareId         String
+  share           Share        @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  network         String
+  // The engager source that found it ("x" | "linkedin").
+  source          String
+  kind            String // "like" | "comment" | "repost"
+  // Stable per person on one network: "twitter:<user id>" or "linkedin:/in/<profile>".
+  engagerKey      String
+  engagerName     String
+  engagerHandle   String?
+  engagerUrl      String?
+  engagerHeadline String?
+  // The reply, comment or quote, when there is one.
+  commentText     String?
+  // When the network says it happened. X doesn't date likes or reposts, so those are null and
+  // the report uses firstSeenAt.
+  engagedAt       DateTime?
+  firstSeenAt     DateTime     @default(now())
+  lastSeenAt      DateTime     @default(now())
+
+  @@unique([shareId, kind, engagerKey])
+  @@index([organizationId, engagedAt])
+  @@index([organizationId, firstSeenAt])
+}
+
+// The last time the warm-leads job read engagers for one post: what it could read, and what failed.
+model EngagerSync {
+  shareId        String       @id
+  share          Share        @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  source         String
+  syncedAt       DateTime
+  // What this read covered or missed, such as "Likes need X reconnected".
+  note           String?
+  error          String?
+
+  @@index([organizationId, syncedAt])
 }
