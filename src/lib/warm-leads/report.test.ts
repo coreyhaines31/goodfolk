@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { linkedinProfile, readEngagerRow } from "./linkedin-rows.ts";
 import { pickShares } from "./queue.ts";
 import { isDirectReply } from "./x-rows.ts";
-import { dedupeFound, engagementTime, engagementsCsv, groupByTeammate, inRange, rollupCsv, rollupEngagers, type EngagementRecord } from "./report.ts";
+import { engagementTime, splitFound, engagementsCsv, groupByTeammate, inRange, rollupCsv, rollupEngagers, type EngagementRecord } from "./report.ts";
 import { lastFullWeek, parseWeek, weekEnd, weekLabel, weekStart } from "./week.ts";
 
 const at = (iso: string) => new Date(iso);
@@ -64,34 +64,51 @@ test("an engagement counts when it happened, else when goodfolk first saw it", (
   assert.equal(inRange(start, start, weekEnd(start)), true);
 });
 
-test("a person counts once per kind on a post, keeping the earliest date and the latest text", () => {
-  const f = (kind: "like" | "comment" | "repost", engagerKey: string, commentText: string | null, engagedAt: string | null) => ({
+test("each reply or quote is kept on its own with its own date; likes and reposts count once per person", () => {
+  const f = (kind: "like" | "comment" | "repost", engagerKey: string, commentText: string | null, engagedAt: string | null, externalId: string | null = null) => ({
     kind,
     engagerKey,
     commentText,
     engagedAt: engagedAt ? at(engagedAt) : null,
+    externalId,
   });
-  const out = dedupeFound([
-    // Replies out of order: the latest text is "third", the earliest date is the 21st.
-    f("comment", "a", "first", "2026-12-21T00:00:00Z"),
-    f("comment", "a", "third", "2026-12-23T00:00:00Z"),
-    f("comment", "a", "second", "2026-12-22T00:00:00Z"),
-    // An undated repost and a dated quote by the same person: one repost, with the quote's text and date.
+  const { texts, reactions } = splitFound([
+    // Two replies by one person in different weeks: two engagements, each keeping its own date.
+    f("comment", "a", "first", "2026-12-21T00:00:00Z", "t1"),
+    f("comment", "a", "a week later", "2026-12-29T00:00:00Z", "t2"),
+    // The same reply seen twice in one read (two pages overlapping): stored once.
+    f("comment", "a", "first", "2026-12-21T00:00:00Z", "t1"),
+    // A quote is a text too; a plain repost by the same person is a separate reaction.
+    f("repost", "a", "quoting this", "2026-12-24T00:00:00Z", "q1"),
     f("repost", "a", null, null),
-    f("repost", "a", "quoting this", "2026-12-24T00:00:00Z"),
-    // Same person, different kind: kept separately.
-    f("like", "a", null, null),
+    // A comment with no network ID gets a stable hash of person, time and text.
+    f("comment", "b", "no id", "2026-12-22T00:00:00Z"),
+    // Likes: one per person; a later dated copy keeps the earliest date.
+    f("like", "a", null, "2026-12-25T00:00:00Z"),
+    f("like", "a", null, "2026-12-23T00:00:00Z"),
     f("like", "b", null, null),
   ]);
   assert.deepEqual(
-    out.map((o) => [o.kind, o.engagerKey, o.commentText, o.engagedAt?.toISOString().slice(0, 10) ?? null]),
+    texts.map((t) => [t.externalId.startsWith("h:") ? "hash" : t.externalId, t.kind, t.commentText, t.engagedAt?.toISOString().slice(0, 10)]),
     [
-      ["comment", "a", "third", "2026-12-21"],
-      ["repost", "a", "quoting this", "2026-12-24"],
-      ["like", "a", null, null],
-      ["like", "b", null, null],
+      ["t1", "comment", "first", "2026-12-21"],
+      ["t2", "comment", "a week later", "2026-12-29"],
+      ["q1", "repost", "quoting this", "2026-12-24"],
+      ["hash", "comment", "no id", "2026-12-22"],
     ],
   );
+  assert.deepEqual(
+    reactions.map((r) => [r.kind, r.engagerKey, r.engagedAt?.toISOString().slice(0, 10) ?? null]),
+    [
+      ["repost", "a", null],
+      ["like", "a", "2026-12-23"],
+      ["like", "b", null],
+    ],
+  );
+  // The hash is stable across reads, so reading the post again updates the same row.
+  const again = splitFound([f("comment", "b", "no id", "2026-12-22T00:00:00Z")]).texts[0].externalId;
+  assert.equal(again, texts[3].externalId);
+  assert.notEqual(splitFound([f("comment", "b", "edited", "2026-12-22T00:00:00Z")]).texts[0].externalId, again);
 });
 
 test("grouping puts each teammate's engagements together, newest first, busiest teammate first", () => {
@@ -188,6 +205,7 @@ test("LinkedIn engager rows are read from any provider's shape", () => {
   });
   assert.deepEqual(comment, {
     key: "/in/jane-doe-1a2b3c",
+    id: null,
     name: "Jane Doe",
     url: "https://www.linkedin.com/in/Jane-Doe-1a2b3c",
     headline: "VP Sales at Acme",
@@ -274,4 +292,21 @@ test("the job reads never-read posts first, then the longest unread, taking turn
     ["a-new1", "b-old"],
   );
   assert.deepEqual(pickShares([], 5), []);
+});
+
+test("LinkedIn rows give the comment's own ID and only use person or company URNs as keys", () => {
+  const comment = readEngagerRow({
+    urn: "urn:li:comment:(urn:li:activity:7477791740645564416,7477800000000000000)",
+    text: "Great point",
+    author: { name: "Ada Park", urn: "urn:li:fsd_profile:ACoAAB123" },
+  });
+  assert.equal(comment?.key, "urn:li:fsd_profile:acoaab123");
+  assert.equal(comment?.id, "urn:li:comment:(urn:li:activity:7477791740645564416,7477800000000000000)");
+  assert.equal(readEngagerRow({ comment_id: 98765, text: "Hi", author: { name: "A", profile_url: "https://www.linkedin.com/in/a" } })?.id, "98765");
+
+  // Only the comment's URN (not a person's): no way to tell who it is, so the row is dropped.
+  assert.equal(readEngagerRow({ name: "Someone", urn: "urn:li:comment:(urn:li:activity:1,2)" }), null);
+  assert.equal(readEngagerRow({ name: "Someone", entity_urn: "urn:li:activity:7477791740645564416" }), null);
+  // A vanity name identifies a person too.
+  assert.equal(readEngagerRow({ name: "Vee", public_identifier: "Vee-Smith" })?.key, "/in/vee-smith");
 });

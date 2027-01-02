@@ -9,7 +9,7 @@ import { weekEnd } from "./week";
 
 export async function loadWeek(organizationId: string, start: Date, viewerId: string, userId?: string): Promise<EngagementRecord[]> {
   const end = weekEnd(start);
-  const rows = await db.engagement.findMany({
+  const query = {
     where: {
       organizationId,
       share: { organizationId, ...(userId && { userId }) },
@@ -28,8 +28,10 @@ export async function loadWeek(organizationId: string, start: Date, viewerId: st
         },
       },
     },
-  });
-  return rows
+  };
+  // Likes and reposts (one per person) and replies, comments and quotes (one per text).
+  const [reactions, texts] = await Promise.all([db.engagement.findMany(query), db.engagerText.findMany(query)]);
+  return [...reactions, ...texts]
     .map((e) => {
       const { at, timeKnown } = engagementTime(e);
       const s = e.share;
@@ -48,7 +50,7 @@ export async function loadWeek(organizationId: string, start: Date, viewerId: st
         teammateId: s.userId,
         teammateName: s.user.name,
         shareId: s.id,
-        postTitle: s.post?.title ?? (s.userId === viewerId ? (s.draft?.title ?? s.text?.slice(0, 80)) : null) ?? "Own post",
+        postTitle: s.post?.title ?? (s.userId === viewerId ? (s.draft?.title ?? s.text?.slice(0, 80) ?? "Your post") : "Teammate's post"),
         postUrl: s.externalUrl,
       };
     })

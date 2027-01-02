@@ -5,6 +5,8 @@
 
 export type LinkedInEngager = {
   key: string;
+  // The comment's own ID, when the row has one.
+  id: string | null;
   name: string;
   url: string | null;
   headline: string | null;
@@ -15,6 +17,7 @@ export type LinkedInEngager = {
 type Leaf = { path: string[]; key: string; value: unknown };
 
 const PERSON = /^(author|actor|reactor|commenter|user|profile|owner|member|person)$/i;
+const PERSON_URN = /^urn:li:(person|member|fsd_profile|fs_miniprofile|company|organization|fsd_company):/i;
 
 // A LinkedIn profile or company page: its key ("/in/jane-doe", decoded and lowercased, so one
 // person has one key) and a clean link to it. Only real linkedin.com hosts count, so a URL that
@@ -61,8 +64,11 @@ export function readEngagerRow(row: unknown): LinkedInEngager | null {
   const first = find(/^first_?name$/i) as string | undefined;
   const last = find(/^last_?name$/i) as string | undefined;
   const name = ((find(/^(full_?name|name|author_?name|actor_?name|reactor_?name|display_?name)$/i) as string | undefined) ?? [first, last].filter(Boolean).join(" ")).trim();
-  const urn = find(/^(urn|profile_?urn|author_?urn|actor_?urn|entity_?urn|public_?identifier|profile_?id)$/i) as string | undefined;
-  const key = profile?.key ?? (urn ? urn.trim().toLowerCase() : null);
+  // Without a profile link, a person or company URN, or a vanity name, still identifies them. Other
+  // URNs (the comment's own, the post's) would make every row a different "person".
+  const urn = find(/urn$/i, (v) => typeof v === "string" && PERSON_URN.test(v.trim())) as string | undefined;
+  const vanity = find(/^public_?identifier$/i) as string | undefined;
+  const key = profile?.key ?? (urn ? urn.trim().toLowerCase() : vanity ? `/in/${vanity.trim().toLowerCase()}` : null);
   // Without a name and a stable key, the row can't be told apart from anyone else.
   if (!name || !key) return null;
 
@@ -72,8 +78,14 @@ export function readEngagerRow(row: unknown): LinkedInEngager | null {
   const rawAt = leaves.find((l) => !underPerson(l) && /^(created_?at|posted_?at|commented_?at|reacted_?at|published_?at|date|time|timestamp)$/i.test(l.key))?.value;
   const at = typeof rawAt === "number" ? new Date(rawAt < 1e12 ? rawAt * 1000 : rawAt) : typeof rawAt === "string" ? new Date(rawAt) : null;
 
+  // The comment's own ID: a top-level comment URN or ID (not the commenter's).
+  const idLeaf =
+    leaves.find((l) => !underPerson(l) && typeof l.value === "string" && /^urn:li:(comment|fsd_comment):/i.test(l.value)) ??
+    leaves.find((l) => !underPerson(l) && /^(comment_?urn|comment_?id|id)$/i.test(l.key) && (typeof l.value === "string" || typeof l.value === "number") && String(l.value).trim());
+
   return {
     key,
+    id: idLeaf ? String(idLeaf.value).trim() : null,
     name,
     url: profile?.url ?? null,
     headline: headline?.trim() || null,

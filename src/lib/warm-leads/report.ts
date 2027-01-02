@@ -1,6 +1,8 @@
 // The weekly warm leads report: who engaged with which teammate's posts, grouped per teammate and
-// rolled up to one row per engager for sales, plus the CSV export. No runtime imports, so
+// rolled up to one row per engager for sales, plus the CSV export. Only Node built-ins, so
 // `node --test` runs this file directly.
+
+import { createHash } from "node:crypto";
 
 export type EngagementKind = "like" | "comment" | "repost";
 export const KINDS: EngagementKind[] = ["like", "comment", "repost"];
@@ -35,28 +37,32 @@ export const engagementTime = (e: { engagedAt: Date | null; firstSeenAt: Date })
 
 export const inRange = (at: Date, start: Date, end: Date) => at >= start && at < end;
 
-type Found = { kind: EngagementKind; engagerKey: string; commentText: string | null; engagedAt: Date | null };
+type Found = { kind: EngagementKind; engagerKey: string; commentText: string | null; engagedAt: Date | null; externalId: string | null };
 
-// One engagement per person and kind on a post, as stored: someone who reposted and also quoted,
-// or replied twice, counts once. It keeps the earliest date and the latest text.
-export function dedupeFound<T extends Found>(found: T[]): T[] {
-  const byKey = new Map<string, { row: T; textAt: number }>();
-  // Undated text counts as older than dated text.
-  const time = (d: Date | null) => d?.getTime() ?? -Infinity;
+// Splits one read of a post into what's stored individually and what's grouped by person:
+// - texts: each reply, comment or quote is its own engagement with its own date, keyed by the
+//   network's ID for it, or by a hash of person, time and text when the provider gives none.
+// - reactions: likes and plain reposts, one per person and kind, keeping the earliest date.
+export function splitFound<T extends Found>(found: T[]) {
+  const texts = new Map<string, T & { externalId: string; commentText: string }>();
+  const reactions = new Map<string, T>();
   for (const f of found) {
-    const key = `${f.kind}\u0000${f.engagerKey}`;
-    const seen = byKey.get(key);
-    if (!seen) {
-      byKey.set(key, { row: { ...f }, textAt: f.commentText ? time(f.engagedAt) : -Infinity });
+    if (f.commentText) {
+      const id =
+        f.externalId ??
+        `h:${createHash("sha256")
+          .update([f.engagerKey, f.engagedAt?.toISOString() ?? "", f.commentText].join("\u0000"))
+          .digest("hex")
+          .slice(0, 32)}`;
+      if (!texts.has(id)) texts.set(id, { ...f, externalId: id, commentText: f.commentText });
       continue;
     }
-    if (f.commentText && (!seen.row.commentText || time(f.engagedAt) > seen.textAt)) {
-      seen.row.commentText = f.commentText;
-      seen.textAt = time(f.engagedAt);
-    }
-    if (f.engagedAt && (!seen.row.engagedAt || f.engagedAt < seen.row.engagedAt)) seen.row.engagedAt = f.engagedAt;
+    const key = `${f.kind}\u0000${f.engagerKey}`;
+    const seen = reactions.get(key);
+    if (!seen) reactions.set(key, { ...f });
+    else if (f.engagedAt && (!seen.engagedAt || f.engagedAt < seen.engagedAt)) seen.engagedAt = f.engagedAt;
   }
-  return [...byKey.values()].map((s) => s.row);
+  return { texts: [...texts.values()], reactions: [...reactions.values()] };
 }
 
 export type TeammateGroup = { teammateId: string; teammateName: string; engagers: number; records: EngagementRecord[] };

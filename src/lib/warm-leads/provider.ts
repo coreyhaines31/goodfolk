@@ -17,6 +17,8 @@ export type FoundEngagement = {
   engagerHeadline: string | null;
   commentText: string | null;
   engagedAt: Date | null;
+  // The network's own ID for a reply, comment or quote, so each is stored once.
+  externalId: string | null;
 };
 
 export type ShareToRead = {

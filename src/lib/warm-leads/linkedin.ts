@@ -31,6 +31,7 @@ export const linkedinEngagers: EngagerSource = {
     const own = share.user.linkedinUrl ? (linkedinProfile(share.user.linkedinUrl)?.key ?? null) : null;
     const found: FoundEngagement[] = [];
     const failures: string[] = [];
+    const truncatedKinds: string[] = [];
 
     const kinds = [
       ["comment", "treg.linkedin.post.comments", "comments"],
@@ -53,8 +54,10 @@ export const linkedinEngagers: EngagerSource = {
             engagerHeadline: person.headline,
             commentText: kind === "comment" ? person.text : null,
             engagedAt: person.at,
+            externalId: kind === "comment" ? person.id : null,
           });
         }
+        if (rows.length >= LIMIT) truncatedKinds.push(field);
       } catch (err) {
         // treg.ts reports the status in its message; a 429 means Treg or its provider is rate limiting.
         if (/ returned 429\b/.test((err as Error).message)) throw new RateLimited(`Treg rate limit on ${field}`);
@@ -62,6 +65,10 @@ export const linkedinEngagers: EngagerSource = {
       }
     }
     if (failures.length === kinds.length) throw new Error(failures.join(" · "));
-    return { found, note: failures.length ? `Couldn't read LinkedIn ${failures[0].split(":")[0]} this time.` : null };
+    const notes = [
+      ...truncatedKinds.map((k) => `Showing the first ${LIMIT} LinkedIn ${k}.`),
+      ...failures.map((f) => `Couldn't read LinkedIn ${f.split(":")[0]} this time.`),
+    ];
+    return { found, note: notes.join(" ") || null };
   },
 };

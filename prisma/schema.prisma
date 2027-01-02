@@ -114,6 +114,7 @@ model Organization {
   libraryItems      LibraryItem[]
   engagements       Engagement[]
   engagerSyncs      EngagerSync[]
+  engagerTexts      EngagerText[]
 
   @@map("organization")
 }
@@ -202,6 +203,8 @@ model Share {
   libraryItems   LibraryItem[]
   engagements    Engagement[]
   engagerSync    EngagerSync?
+  // Replies, comments and quotes on this post (warm leads).
+  engagerTexts   EngagerText[]
 
   @@index([postId])
   @@index([organizationId, createdAt])
@@ -469,9 +472,11 @@ model LibraryItem {
 
 // ---------- Warm leads ----------
 
-// Someone who liked, commented on or reposted a post goodfolk published for a teammate, read back
-// from the network by the daily warm-leads job. Read-only: goodfolk never reacts, replies or
-// messages anyone. One row per person, kind and post; the teammate is the share's author.
+// Someone who liked or reposted a post goodfolk published for a teammate, read back from the
+// network by the daily warm-leads job. Read-only: goodfolk never reacts, replies or messages
+// anyone. One row per person, kind and post; the teammate is the share's author. Replies, comments
+// and quotes each have their own date, so they live in EngagerText, one row apiece. (Rows
+// with kind "comment", or a repost with text, come from before that split.)
 model Engagement {
   id              String       @id @default(cuid())
   organizationId  String
@@ -514,4 +519,32 @@ model EngagerSync {
   error          String?
 
   @@index([organizationId, syncedAt])
+}
+
+// One reply, comment or quote someone wrote on a teammate's post, kept individually so each keeps
+// its own date. kind is "comment", or "repost" for a quote. externalId is the network's ID for it,
+// or a hash of the person, time and text when the provider gives none.
+model EngagerText {
+  id              String       @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  shareId         String
+  share           Share        @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  network         String
+  source          String
+  kind            String
+  externalId      String
+  engagerKey      String
+  engagerName     String
+  engagerHandle   String?
+  engagerUrl      String?
+  engagerHeadline String?
+  commentText     String
+  engagedAt       DateTime?
+  firstSeenAt     DateTime     @default(now())
+  lastSeenAt      DateTime     @default(now())
+
+  @@unique([shareId, externalId])
+  @@index([organizationId, engagedAt])
+  @@index([organizationId, firstSeenAt])
 }
