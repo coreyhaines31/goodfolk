@@ -10,13 +10,16 @@ import { syncMetrics } from "@/lib/jobs/sync-metrics";
 //   /api/cron/publish  every minute: posts scheduled shares that are due
 //   /api/cron/metrics  daily: reads post numbers and follower counts back from X and LinkedIn
 //   /api/cron/discover daily: refreshes each workspace's Discover feed from its niche
-//   /api/cron/engage   daily, after discover: prepares each person's engagement list for the day
+//   /api/cron/engage   daily at 10:05 UTC, just after the list rolls over: prepares each person's engagement list for the day
 const jobs = {
   publish: publishDueShares,
   metrics: syncMetrics,
   discover: refreshAllDiscover,
   engage: refreshAllEngage,
 };
+
+// The daily jobs can run for minutes (engage budgets 230 seconds for AI drafts).
+export const maxDuration = 300;
 
 export async function GET(request: NextRequest, ctx: RouteContext<"/api/cron/[job]">) {
   const secret = process.env.CRON_SECRET;
