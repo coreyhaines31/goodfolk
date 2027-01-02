@@ -16,6 +16,8 @@ export async function call<T>(endpoint: string, body: Record<string, unknown>): 
       "content-type": "application/json",
     },
     body: JSON.stringify(body),
+    // A slow provider shouldn't hang a page or a daily job.
+    signal: AbortSignal.timeout(20_000),
   });
   if (!res.ok) throw new Error(`Treg ${endpoint} returned ${res.status}: ${(await res.text()).slice(0, 200)}`);
   return ((await res.json()) as { output?: T }).output ?? null;

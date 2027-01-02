@@ -22,3 +22,7 @@ export function watchedAccounts(accounts: string[]) {
   }
   return { x, linkedin };
 }
+
+// A LinkedIn profile or company link without its host, so linkedin.com/in/x and
+// https://www.linkedin.com/in/x/ match: "/in/x".
+export const profileKey = (url: string) => url.replace(/^https?:\/\/([a-z]{2,3}\.)?(www\.)?linkedin\.com/i, "").replace(/\/$/, "").toLowerCase();

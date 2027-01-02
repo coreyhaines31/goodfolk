@@ -14,7 +14,7 @@ pnpm db:migrate
 pnpm dev
 ```
 
-`pnpm test` runs the unit tests for breakout scoring (Discover and teammates' own posts), the built-in idea generator, library search and its no-AI chat, and the warm leads weeks, rollup and CSV.
+`pnpm test` runs the unit tests for breakout scoring (Discover and teammates' own posts), the built-in idea generator, library search and its no-AI chat, the warm leads weeks, rollup and CSV, and the engagement list's selection and built-in comment drafts.
 
 Sign in at `/login` with an email in `ADMIN_EMAILS` and create your workspace. Without `POSTSHIBA_API_KEY`, the sign-in link prints to the server log. Invite teammates from **Team**; each invite emails a sign-in link. Nobody else can sign in.
 
@@ -65,9 +65,11 @@ The feed refreshes when an admin saves the niche or clicks Refresh, and daily th
 
 **Ideas** gives each teammate 3 to 5 content pillars, suggested from their role, interests and the company messaging admins set under **Settings** (what we do, who it's for, talking points, topics to avoid). Each pillar shows LinkedIn and X ideas they can refresh, dismiss, or turn into a draft. With `AI_GATEWAY_API_KEY` set, a model writes them through Vercel AI Gateway (`AI_MODEL`, default `anthropic/claude-sonnet-5`); otherwise, or when the model fails, goodfolk's built-in generator does. The page says which one wrote them. Admins see each person's pillar names on **Team**, never their ideas or drafts.
 
+**Engage** gives each teammate 5 to 10 fresh posts a day worth a thoughtful comment, each with a drafted comment they edit, copy, and post themselves on the network. goodfolk never comments, reacts, or posts for anyone: LinkedIn and X ban engagement pods and automation. The list draws on Discover's feed (its niche, watched accounts, hidden posts, and the person's dismissals) plus the target accounts and prospects admins add under **Engage > Targets**. It ranks posts from the last week by prospect or target status, fit with the person's pillars and interests, and breakout, with at most two per author. It also spreads teammates across posts, so a team doesn't pile onto one post. Drafts come from the same AI Gateway model as Ideas when `AI_GATEWAY_API_KEY` is set, and from a built-in drafter otherwise, which quotes the post and leaves [brackets] for the person's own words; the page says which wrote them. Done and skipped marks are per person, per day, and a post someone handled never comes back. X targets are read with `X_BEARER_TOKEN` (one recent search per 20 or so handles) and LinkedIn targets through Treg with `TREG_API_KEY` (up to 10 profiles a day); without the key, the page names what's missing. The list rolls over at 10:00 UTC, and `/api/cron/engage` prepares the day's lists at 10:05 UTC for everyone active in the last two weeks, and anyone else gets theirs on their first visit. With example data in Discover, Engage labels the same example posts and never links them.
+
 **Riff on this** (Discover) and **Make it a draft** (Ideas) start a private draft in **Drafts**. The teammate edits it, then posts it, opens it in the network's composer, or schedules it, and it shows on Your week. Nothing posts on its own.
 
-All the jobs under `/api/cron` (publish, metrics, discover, and warm-leads below) need `Authorization: Bearer $CRON_SECRET`. On Vercel, `vercel.json` schedules them (the per-minute publish job needs a Pro plan). Elsewhere, call them from any cron.
+All the jobs under `/api/cron` (publish, metrics, discover, engage, and warm-leads) need `Authorization: Bearer $CRON_SECRET`. On Vercel, `vercel.json` schedules them (the per-minute publish job needs a Pro plan). Elsewhere, call them from any cron.
 
 ## Warm leads
 
@@ -98,6 +100,7 @@ The chat on the Library page answers from the items the asking person can see, p
 - `src/lib/metrics.ts`: per-person stats, scoring rules, and ranking
 - `src/lib/discover/`: Discover providers, breakout scoring, and the refresh job
 - `src/lib/ideas/`: the idea and library-chat generator, AI and built-in
+- `src/lib/engage/`: the daily engagement list: selection, comment drafts (AI and built-in), target posts, and the daily job
 - `src/lib/library/`: library search and ranking, and who can see, edit and remove each item
 - `src/lib/warm-leads/`: engager sources, the daily sync, weekly grouping, the sales rollup, and the CSV
 - `prisma/schema.prisma`: Better Auth tables (including workspaces) plus `Post`, `Share`, and the Discover, Ideas, Draft and Library tables
