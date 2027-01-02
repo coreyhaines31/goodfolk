@@ -30,6 +30,17 @@ export function boostRecipients({
 
 export type EmailSkip = "off" | "left" | "handled" | "opted_out" | "too_late" | "capped";
 
+// Whether a nudge may still be emailed given the switch, the team, its status and the person's
+// choices, or why not. Checked at the claim, and again under the recipient's lock right before the
+// email goes out.
+export function stillAllowed({ boostOn, onTeam, status, emailsOn, nudgesOn }: { boostOn: boolean; onTeam: boolean; status: string; emailsOn: boolean; nudgesOn: boolean }) {
+  if (!boostOn) return "off";
+  if (!onTeam) return "left";
+  if (status !== "new") return "handled";
+  if (!emailsOn || !nudgesOn) return "opted_out";
+  return "send";
+}
+
 // Whether one nudge's email goes out now, or why not. The reason is stored on the nudge.
 export function emailDecision({
   now,
@@ -54,10 +65,8 @@ export function emailDecision({
   sentLastDay: number;
   sentSameAuthorRecently: boolean;
 }): "send" | EmailSkip {
-  if (!boostOn) return "off";
-  if (!onTeam) return "left";
-  if (status !== "new") return "handled";
-  if (!emailsOn || !nudgesOn) return "opted_out";
+  const allowed = stillAllowed({ boostOn, onTeam, status, emailsOn, nudgesOn });
+  if (allowed !== "send") return allowed;
   if (now.getTime() - createdAt.getTime() > EMAIL_WINDOW_MS) return "too_late";
   if (sentLastDay >= MAX_EMAILS_PER_DAY || sentSameAuthorRecently) return "capped";
   return "send";

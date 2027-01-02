@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { boostRecipients, commentDraft, draftCount, emailDecision, firstHourLeft, greeting, MAX_EMAILS_PER_DAY, publicAppUrl, quoteFrom } from "./rules.ts";
+import { boostRecipients, commentDraft, draftCount, emailDecision, firstHourLeft, greeting, MAX_EMAILS_PER_DAY, publicAppUrl, quoteFrom, stillAllowed } from "./rules.ts";
 import { readUnsubscribeToken, unsubscribeToken } from "./token.ts";
 
 test("recipients leave out the author, people who turned nudges off, and anyone already nudged", () => {
@@ -60,6 +60,16 @@ test("boost turned off, a teammate who left, or a nudge already handled sends no
   assert.equal(emailDecision({ ...base, status: "dismissed" }), "handled");
   // An opted-out person is recorded as opted out even when the cap is also hit.
   assert.equal(emailDecision({ ...base, emailsOn: false, sentLastDay: 9 }), "opted_out");
+});
+
+test("the check right before sending stops for the same reasons as the claim", () => {
+  const ok = { boostOn: true, onTeam: true, status: "new", emailsOn: true, nudgesOn: true };
+  assert.equal(stillAllowed(ok), "send");
+  assert.equal(stillAllowed({ ...ok, emailsOn: false }), "opted_out");
+  assert.equal(stillAllowed({ ...ok, nudgesOn: false }), "opted_out");
+  assert.equal(stillAllowed({ ...ok, status: "dismissed" }), "handled");
+  assert.equal(stillAllowed({ ...ok, onTeam: false }), "left");
+  assert.equal(stillAllowed({ ...ok, boostOn: false, emailsOn: false }), "off");
 });
 
 test("first hour countdown", () => {
