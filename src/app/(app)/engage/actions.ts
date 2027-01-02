@@ -62,10 +62,15 @@ export async function addTargets(_prev: TargetsResult, form: FormData): Promise<
     else return { ok: false, message: `"${raw.slice(0, 60)}" isn't an @handle or a linkedin.com/in or /company link.` };
   }
   const unique = [...new Map(rows.map((r) => [`${r.network}:${r.handle}`, r])).values()];
-  const existing = await db.engageTarget.count({ where: { organizationId } });
-  if (existing + unique.length > MAX_TARGETS) return { ok: false, message: `Keep it to ${MAX_TARGETS} accounts or fewer. You have ${existing}.` };
+  // Only accounts not already on the list count toward the cap.
+  const existing = await db.engageTarget.findMany({ where: { organizationId }, select: { network: true, handle: true } });
+  const have = new Set(existing.map((t) => `${t.network}:${t.handle}`));
+  const fresh = unique.filter((r) => !have.has(`${r.network}:${r.handle}`));
+  if (existing.length + fresh.length > MAX_TARGETS) {
+    return { ok: false, message: `Keep it to ${MAX_TARGETS} accounts or fewer. You have ${existing.length}, and this adds ${fresh.length}.` };
+  }
   const { count } = await db.engageTarget.createMany({
-    data: unique.map((r) => ({ ...r, organizationId, kind, note, createdById: user.id })),
+    data: fresh.map((r) => ({ ...r, organizationId, kind, note, createdById: user.id })),
     skipDuplicates: true,
   });
   // The accounts are saved either way; if the read fails, the next visit or daily job retries it.

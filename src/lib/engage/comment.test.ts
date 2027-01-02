@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LINKEDIN_MAX, X_MAX, draftComment, postShape, quoteFrom } from "./comment.ts";
+import { LINKEDIN_MAX, X_MAX, draftComment, postShape, quoteFrom, usableDraft } from "./comment.ts";
 
 const story =
   "We asked 40 people at our company to post once a week. Six months later, 11 still do.\n\nThe 11 weren't the extroverts — they had a slot on Monday mornings. #advocacy 🚀 https://example.com/x";
@@ -69,4 +69,16 @@ test("a question quoted inside a story doesn't make the post a question", () => 
 test("different seeds give teammates different openings on the same post", () => {
   const openings = new Set(["a", "b", "c", "d", "e", "f"].map((s) => draftComment(ae, { network: "linkedin", text: story }, s).slice(0, 20)));
   assert.ok(openings.size > 1);
+});
+
+test("model drafts with links or hashtags are refused, and em dashes are cleaned", () => {
+  assert.equal(usableDraft("Same here — habits beat talent.", "linkedin", []), "Same here, habits beat talent.");
+  for (const text of ["More on this at https://acme.com/blog", "See www.acme.com", "We wrote about it on acme.io/blog", "So true #advocacy", "#growth matters"]) {
+    assert.equal(usableDraft(text, "linkedin", []), null, text);
+  }
+  // "#1" is refused too (it renders as a hashtag on X); plain sentences pass.
+  assert.equal(usableDraft("We were #1 on the list. Then we stopped.", "twitter", []), null);
+  assert.equal(usableDraft("Our team ranked first. Then we stopped.", "twitter", []), "Our team ranked first. Then we stopped.");
+  assert.equal(usableDraft("Layoffs taught me this.", "twitter", ["layoffs"]), null);
+  assert.equal(usableDraft("x".repeat(281), "twitter", []), null);
 });

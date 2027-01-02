@@ -4,7 +4,7 @@
 // example goes, because it can't know their experiences. Deterministic per seed. Only relative
 // imports of import-free files, so `node --test` runs this file directly.
 
-import { hash } from "../ideas/builtin.ts";
+import { hash, mentionsAvoided } from "../ideas/builtin.ts";
 
 export type Net = "linkedin" | "twitter";
 export type CommentVoice = { role: string | null; focus: string | null };
@@ -121,4 +121,16 @@ export function draftComment(voice: CommentVoice, post: CommentPost, seed: strin
   const focused = voice.focus ? text.replace(/(\.?)\](?![\s\S]*\[)/, `, through ${lowerFirst(clip(tidy(voice.focus), 50))}]$1`) : text;
   if (focused.length <= max) return focused;
   return text.length <= max ? text : `[Your reaction to this post, in one line, from your work${v.roleTail}.]`;
+}
+
+// A model's comment is used only if it fits the network, has no links or hashtags (comments with
+// them read as spam and can get flagged), and stays off the topics to avoid. Em dashes become
+// commas. Returns the cleaned comment, or null to fall back to the built-in drafter.
+export function usableDraft(text: string, network: Net, avoid: string[]) {
+  const clean = text.replace(/\s*[—–]\s*/g, ", ").trim();
+  if (!clean || clean.length > (network === "twitter" ? 280 : LINKEDIN_MAX + 250)) return null;
+  const link = /\bhttps?:\/\/|\bwww\.|\b[a-z0-9-]+\.(?:com|io|co|ai|net|org|dev|app|ly)\b(?:\/|\s|$)/i;
+  const hashtag = /(?:^|\s)#[\p{L}\d_]+/u;
+  if (link.test(clean) || hashtag.test(clean) || mentionsAvoided(clean, avoid)) return null;
+  return clean;
 }

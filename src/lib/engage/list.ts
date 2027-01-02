@@ -30,7 +30,7 @@ type Source = { source: string; url: string; authorName: string; authorHandle: s
 async function candidates(organizationId: string, userId: string, now: Date) {
   const settings = await getWorkspaceSettings(organizationId);
   const isWatched = watchedMatcher(watchedAccounts(settings.watchedAccounts));
-  const [feed, targetPosts, blockedPosts, xAuthors] = await Promise.all([
+  const [feed, targetPosts, blockedPosts] = await Promise.all([
     loadFeed(organizationId, userId, settings),
     db.engagePost.findMany({
       where: { organizationId, postedAt: { gte: new Date(now.getTime() - MAX_AGE_DAYS * 86_400_000) } },
@@ -40,13 +40,6 @@ async function candidates(organizationId: string, userId: string, now: Date) {
     db.discoverPost.findMany({
       where: { organizationId, OR: [{ hiddenAt: { not: null } }, { reactions: { some: { userId, kind: "dismissed" } } }] },
       select: { network: true, externalId: true },
-    }),
-    // Discover keys X authors by user ID; targets know only the handle. This maps one to the other,
-    // hidden authors included, so hiding an author and the two-per-author cap cover target posts.
-    db.discoverPost.findMany({
-      where: { organizationId, network: "twitter", authorHandle: { not: null } },
-      distinct: ["authorKey"],
-      select: { authorHandle: true, authorKey: true },
     }),
   ]);
 
@@ -62,13 +55,15 @@ async function candidates(organizationId: string, userId: string, now: Date) {
     list.push({ key, network: p.network as Candidate["network"], authorKey: p.authorKey, authorName: p.authorName, text: p.text, topic: p.topic, postedAt: p.postedAt, reason, breakout: p.breakout });
     sources.set(key, { source: p.source, url, authorName: p.authorName, authorHandle: p.authorHandle, discoverPostId: p.id, engagePostId: null });
   }
-  const xKeys = new Map(xAuthors.map((a) => [a.authorHandle!.replace(/^@/, "").toLowerCase(), a.authorKey]));
   for (const p of targetPosts) {
     const url = safePostUrl(p.url, p.network);
     if (!url) continue;
     const key = `${p.network}:${p.externalId}`;
-    const handle = p.target.handle.toLowerCase();
-    const authorKey = p.network === "linkedin" ? `linkedin:${profileKey(p.target.handle)}` : (xKeys.get(handle) ?? `twitter:${handle}`);
+    // The same key Discover uses ("twitter:<user id>" stored with the post, "linkedin:/in/..."), so
+    // hiding an author in Discover and the two-per-author cap cover target posts, even after
+    // Discover prunes that author's posts.
+    const authorKey =
+      p.network === "linkedin" ? `linkedin:${profileKey(p.target.handle)}` : (p.authorKey ?? `twitter:${p.target.handle.toLowerCase()}`);
     list.push({ key, network: p.network as Candidate["network"], authorKey, authorName: p.authorName, text: p.text, topic: null, postedAt: p.postedAt, reason: p.target.kind === "prospect" ? "prospect" : "target", breakout: null });
     // A target's post wins over the same post in Discover: it's real and the stronger reason.
     sources.set(key, { source: p.network, url, authorName: p.authorName, authorHandle: p.authorHandle, discoverPostId: sources.get(key)?.discoverPostId ?? null, engagePostId: p.id });
@@ -153,21 +148,39 @@ export async function buildList(organizationId: string, user: { id: string; name
   // advisory lock per workspace, person and day lets one of them save; the other finds the list
   // already there and adds nothing, so a list never grows past the daily limit.
   const lock = `engage:${organizationId}:${user.id}:${day}`;
-  return db.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lock}))`;
-    if (await tx.engageItem.count({ where: { organizationId, userId: user.id, day: date } })) return 0;
-    const { count } = await tx.engageItem.createMany({ data, skipDuplicates: true });
-    return count;
-  });
+  return db.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lock}))`;
+      if (await tx.engageItem.count({ where: { organizationId, userId: user.id, day: date } })) return 0;
+      const { count } = await tx.engageItem.createMany({ data, skipDuplicates: true });
+      return count;
+    },
+    // Waiting on another build's lock, or a slow database, shouldn't fail the insert.
+    { maxWait: 15_000, timeout: 30_000 },
+  );
 }
 
-// Gets the workspace's sources ready (Discover on first use, targets once a day), then builds the
-// person's list if today's is missing. Used on visit; the daily job does the same ahead of time.
+// Gets the workspace's sources ready: Discover on first use, due targets. A failure there is
+// logged and skipped, so the list still builds from the posts already stored.
+async function prepareSources(organizationId: string, now = Date.now()) {
+  try {
+    const settings = await getWorkspaceSettings(organizationId);
+    if (needsRefresh(settings)) await refreshDiscover(organizationId);
+  } catch (err) {
+    console.error("Engage: Discover refresh failed; using stored posts", organizationId, err);
+  }
+  try {
+    const targets = await db.engageTarget.findMany({ where: { organizationId }, select: { network: true, fetchedAt: true } });
+    if (targetsNeedFetch(targets, now)) await fetchTargetPosts(organizationId);
+  } catch (err) {
+    console.error("Engage: reading targets failed; using stored posts", organizationId, err);
+  }
+}
+
+// Prepares the sources, then builds the person's list if today's is missing. Used on visit; the
+// daily job does the same ahead of time.
 export async function ensureTodayList(organizationId: string, user: { id: string; name: string }) {
-  const settings = await getWorkspaceSettings(organizationId);
-  if (needsRefresh(settings)) await refreshDiscover(organizationId);
-  const targets = await db.engageTarget.findMany({ where: { organizationId }, select: { network: true, fetchedAt: true } });
-  if (targetsNeedFetch(targets)) await fetchTargetPosts(organizationId);
+  await prepareSources(organizationId);
   await buildList(organizationId, user);
 }
 
@@ -200,14 +213,12 @@ export async function refreshAllEngage() {
   let deferred = 0;
 
   async function prepare(w: (typeof workspaces)[number]) {
-    try {
-      const settings = await getWorkspaceSettings(w.id);
-      if (needsRefresh(settings)) await refreshDiscover(w.id);
-      const targets = await db.engageTarget.findMany({ where: { organizationId: w.id }, select: { network: true, fetchedAt: true } });
-      if (targetsNeedFetch(targets, started)) await fetchTargetPosts(w.id);
-    } catch (err) {
-      console.error("Engage sources", w.id, err);
+    // Reading sources can take a while too; don't start it past the budget.
+    if (overBudget()) {
+      deferred += w.members.length;
+      return;
     }
+    await prepareSources(w.id, started);
     for (const [i, { user }] of w.members.entries()) {
       if (overBudget()) {
         deferred += w.members.length - i;

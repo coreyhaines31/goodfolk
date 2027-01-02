@@ -1,8 +1,8 @@
 import "server-only";
 import { z } from "zod";
-import { mentionsAvoided, type IdeaContext } from "@/lib/ideas/builtin";
+import type { IdeaContext } from "@/lib/ideas/builtin";
 import type { GeneratorId } from "@/lib/ideas/generator";
-import { draftComment, LINKEDIN_MAX, type Net } from "./comment";
+import { draftComment, usableDraft, type Net } from "./comment";
 
 // Drafts one comment per post on a person's list. With AI_GATEWAY_API_KEY set, a model writes all
 // of them in one call through Vercel AI Gateway (AI_MODEL, same default as Ideas); any comment it
@@ -58,20 +58,13 @@ async function aiDrafts(voice: Voice, posts: DraftRequest[]) {
   return schema.parse(JSON.parse(content.slice(content.indexOf("{"), content.lastIndexOf("}") + 1))).comments;
 }
 
-// A model's comment is used only if it fits the network and stays off the topics to avoid.
-function usable(text: string, network: Net, avoid: string[]) {
-  const clean = text.replace(/\s*[—–]\s*/g, ", ").trim();
-  if (!clean || clean.length > (network === "twitter" ? 280 : LINKEDIN_MAX + 250) || mentionsAvoided(clean, avoid)) return null;
-  return clean;
-}
-
 export async function draftComments(voice: Voice, posts: DraftRequest[]): Promise<Map<string, Drafted>> {
   const out = new Map<string, Drafted>();
   if (process.env.AI_GATEWAY_API_KEY && posts.length) {
     try {
       for (const c of await aiDrafts(voice, posts)) {
         const post = posts[Number(c.id)];
-        const text = post && usable(c.text, post.network, voice.company.avoidTopics);
+        const text = post && usableDraft(c.text, post.network, voice.company.avoidTopics);
         if (text && !out.has(post.key)) out.set(post.key, { text, generator: "ai" });
       }
     } catch (err) {
