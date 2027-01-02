@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { refreshAllDiscover } from "@/lib/discover/refresh";
+import { refreshAllEngage } from "@/lib/engage/list";
 import { publishDueShares } from "@/lib/jobs/publish-due";
 import { syncMetrics } from "@/lib/jobs/sync-metrics";
 
@@ -9,7 +10,13 @@ import { syncMetrics } from "@/lib/jobs/sync-metrics";
 //   /api/cron/publish  every minute: posts scheduled shares that are due
 //   /api/cron/metrics  daily: reads post numbers and follower counts back from X and LinkedIn
 //   /api/cron/discover daily: refreshes each workspace's Discover feed from its niche
-const jobs = { publish: publishDueShares, metrics: syncMetrics, discover: refreshAllDiscover };
+//   /api/cron/engage   daily, after discover: prepares each person's engagement list for the day
+const jobs = {
+  publish: publishDueShares,
+  metrics: syncMetrics,
+  discover: refreshAllDiscover,
+  engage: refreshAllEngage,
+};
 
 export async function GET(request: NextRequest, ctx: RouteContext<"/api/cron/[job]">) {
   const secret = process.env.CRON_SECRET;
