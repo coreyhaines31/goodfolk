@@ -1,6 +1,7 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { auth } from "@/lib/auth";
+import { nudgeTeammates } from "@/lib/boost/nudges";
 import { db } from "@/lib/db";
 import { networks, PublishRejected, unconfirmed, type Network } from "@/lib/networks";
 
@@ -105,6 +106,8 @@ export async function publishShare({
       if (draftId && !(await db.draft.findUnique({ where: { id: draftId }, select: { id: true } }))) return record(null);
       throw err;
     });
+    // Teammate boost nudges colleagues to react and comment. It never throws, so posting can't fail here.
+    await nudgeTeammates(share.id);
     return { ok: true, url: published.url, shareId: share.id };
   } catch (err) {
     console.error("Posted but couldn't record the share", published.url, err);

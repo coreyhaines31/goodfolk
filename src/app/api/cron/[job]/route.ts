@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { refreshAllDiscover } from "@/lib/discover/refresh";
 import { publishDueShares } from "@/lib/jobs/publish-due";
+import { sendBoostEmails } from "@/lib/boost/nudges";
 import { syncMetrics } from "@/lib/jobs/sync-metrics";
 
 // Background jobs, called by a scheduler with `Authorization: Bearer $CRON_SECRET` (Vercel Cron
@@ -9,7 +10,8 @@ import { syncMetrics } from "@/lib/jobs/sync-metrics";
 //   /api/cron/publish  every minute: posts scheduled shares that are due
 //   /api/cron/metrics  daily: reads post numbers and follower counts back from X and LinkedIn
 //   /api/cron/discover daily: refreshes each workspace's Discover feed from its niche
-const jobs = { publish: publishDueShares, metrics: syncMetrics, discover: refreshAllDiscover };
+//   /api/cron/boost    every minute: emails teammates about colleagues' new posts (teammate boost)
+const jobs = { publish: publishDueShares, metrics: syncMetrics, discover: refreshAllDiscover, boost: sendBoostEmails };
 
 export async function GET(request: NextRequest, ctx: RouteContext<"/api/cron/[job]">) {
   const secret = process.env.CRON_SECRET;
