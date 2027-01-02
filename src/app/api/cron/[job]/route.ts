@@ -11,6 +11,10 @@ import { syncWarmLeads } from "@/lib/warm-leads/sync";
 //   /api/cron/metrics  daily: reads post numbers and follower counts back from X and LinkedIn
 //   /api/cron/discover daily: refreshes each workspace's Discover feed from its niche
 //   /api/cron/warm-leads daily: reads who liked, commented on or reposted teammates' recent posts
+// The longest a job may run on Vercel Hobby and Pro with fluid compute. The warm-leads job stops
+// itself a minute earlier (see its time budget).
+export const maxDuration = 300;
+
 const jobs = {
   publish: publishDueShares,
   metrics: syncMetrics,

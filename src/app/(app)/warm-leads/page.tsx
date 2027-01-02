@@ -17,6 +17,9 @@ import { describeKind, groupByTeammate, KINDS, rollupEngagers, type EngagementRe
 import { isoDay, lastFullWeek, parseWeek, weekLabel, weekStart, WEEK } from "@/lib/warm-leads/week";
 import { CheckNowButton } from "./check-now";
 
+// "Check now" runs as a server action of this page, so this is its time limit too.
+export const maxDuration = 120;
+
 const day = (d: Date) => d.toLocaleDateString("en", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 const kindNoun = { like: "like", comment: "comment", repost: "repost" } as const;
@@ -65,7 +68,7 @@ export default async function WarmLeadsPage({ searchParams }: PageProps<"/warm-l
           !status.ready ? (
             <Alert key={source.id} className="border-caution/60">
               <TriangleAlert />
-              <AlertTitle>No {source.network === "twitter" ? "X" : "LinkedIn"} engagers yet</AlertTitle>
+              <AlertTitle>Right now: no {source.network === "twitter" ? "X" : "LinkedIn"} engagers</AlertTitle>
               <AlertDescription>
                 {isAdmin ? `goodfolk needs ${status.needs}.` : `Your admin needs to connect ${source.network === "twitter" ? "X" : "LinkedIn"} engager data.`}
               </AlertDescription>
@@ -73,7 +76,9 @@ export default async function WarmLeadsPage({ searchParams }: PageProps<"/warm-l
           ) : status.needs && isAdmin ? (
             <Alert key={source.id}>
               <Info />
-              <AlertTitle>{source.network === "twitter" ? "X" : "LinkedIn"}: {status.summary}</AlertTitle>
+              <AlertTitle>
+                Right now, {source.network === "twitter" ? "X" : "LinkedIn"} gives: {status.summary}
+              </AlertTitle>
               <AlertDescription>To include everything, set {status.needs}.</AlertDescription>
             </Alert>
           ) : null,
@@ -91,7 +96,7 @@ export default async function WarmLeadsPage({ searchParams }: PageProps<"/warm-l
         {anyReady && coverage.notes.length > 0 && (
           <Alert>
             <Info />
-            <AlertTitle>Some engagers couldn&apos;t be read</AlertTitle>
+            <AlertTitle>From the last week of checks: some engagers couldn&apos;t be read</AlertTitle>
             <AlertDescription>
               <ul className="list-disc pl-4">
                 {coverage.notes.map((n) => (
@@ -113,7 +118,7 @@ export default async function WarmLeadsPage({ searchParams }: PageProps<"/warm-l
         {anyReady && isAdmin && coverage.errors.length > 0 && (
           <Alert variant="destructive">
             <TriangleAlert />
-            <AlertTitle>Reading engagers failed for some posts</AlertTitle>
+            <AlertTitle>From the last week of checks: reading engagers failed for some posts</AlertTitle>
             <AlertDescription>
               <ul className="list-disc pl-4">
                 {coverage.errors.map((e) => (
