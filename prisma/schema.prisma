@@ -35,6 +35,7 @@ model User {
   ideas             PostIdea[]
   drafts            Draft[]
   libraryItems      LibraryItem[]
+  engageItems       EngageItem[]
 
   @@map("user")
 }
@@ -112,6 +113,8 @@ model Organization {
   ideas             PostIdea[]
   drafts            Draft[]
   libraryItems      LibraryItem[]
+  engageTargets     EngageTarget[]
+  engageItems       EngageItem[]
 
   @@map("organization")
 }
@@ -461,4 +464,84 @@ model LibraryItem {
 
   @@index([organizationId, visibility, updatedAt])
   @@index([organizationId, createdById])
+}
+
+// ---------- Engage (daily engagement list) ----------
+
+// An account admins want the team to engage with: a target account (a voice in the niche) or a
+// prospect (someone the company wants to reach). handle is an X username without the @, or a
+// normalized linkedin.com/in/... or /company/... link. fetchedAt and error describe the last read
+// of its recent posts.
+model EngageTarget {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  kind           String // "target" | "prospect"
+  network        String
+  handle         String
+  note           String?
+  createdById    String
+  fetchedAt      DateTime?
+  error          String?
+  createdAt      DateTime     @default(now())
+  posts          EngagePost[]
+
+  @@unique([organizationId, network, handle])
+}
+
+// A recent post by an engage target, read from X or LinkedIn. Kept for two weeks.
+model EngagePost {
+  id             String       @id @default(cuid())
+  organizationId String
+  targetId       String
+  target         EngageTarget @relation(fields: [targetId], references: [id], onDelete: Cascade)
+  network        String
+  externalId     String
+  url            String
+  authorName     String
+  authorHandle   String?
+  text           String
+  postedAt       DateTime
+  fetchedAt      DateTime     @default(now())
+
+  @@unique([organizationId, network, externalId])
+  @@index([organizationId, postedAt])
+}
+
+// One post on one person's engagement list for one day, with the comment drafted for them.
+// Private to them. It keeps a copy of the post, so Discover refreshes don't change it. Nothing is
+// posted: the person edits the comment, copies it, and posts it on the network themselves.
+model EngageItem {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  day            DateTime     @db.Date
+  // "network:externalId", the same post whichever source found it.
+  postKey        String
+  // The Discover provider or target network that found it; "sample" marks example data.
+  source         String
+  reason         String // "prospect" | "target" | "watched" | "niche"
+  why            String?
+  network        String
+  url            String
+  authorName     String
+  authorHandle   String?
+  text           String
+  postedAt       DateTime
+  discoverPostId String?
+  engagePostId   String?
+  draft          String
+  comment        String
+  generator      String // "ai" | "builtin"
+  status         String       @default("open") // "open" | "done" | "skipped"
+  position       Int          @default(0)
+  actedAt        DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, userId, day, postKey])
+  @@index([organizationId, userId, day])
+  @@index([organizationId, day])
 }
